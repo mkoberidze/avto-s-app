@@ -4,6 +4,10 @@ export function getAdminProducts(params = {}) {
     return axios.get('/api/admin/products', { params }).then((res) => res.data);
 }
 
+export function syncAdminCatalog() {
+    return axios.post('/api/admin/catalog/sync').then((res) => res.data);
+}
+
 export function getAdminProduct(id) {
     return axios.get(`/api/admin/products/${id}`).then((res) => res.data);
 }

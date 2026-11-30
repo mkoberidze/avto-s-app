@@ -21,6 +21,7 @@ If you deploy by hand instead of the workflow, still run `npm run build` locally
 Confirm on the host: PHP **8.2+**, extensions `pdo_mysql`, `mbstring`, `openssl`, `curl`, `dom`, `fileinfo`, `json`, `ctype`, `xml`, and that the domain’s document root points at **`…/public`** (or the uploaded `public_html` that already is that document root).
 
 1. Copy `.env.production.example` to `.env` on the server. Fill `APP_URL`, MySQL keys, `UBILL_*`, `ADMIN_PHONE`, `ADMIN_PASSWORD`, `ADMIN_PHONES`. No sample secrets are in the template.
+   To allow a trusted local machine to sync the catalog through the server, also set unique strong `CATALOG_PROXY_USERNAME` and `CATALOG_PROXY_PASSWORD` values. Keep them private and only use the proxy over HTTPS.
 2. From the Laravel root (the `laravel/` directory if using the FTP layout):
 
 ```bash
@@ -48,6 +49,9 @@ If the host blocks symlinks, confirm the alternative with DirectAdmin: create `p
 ```
 
 Replace `/path/to/laravel` with the real path on the host. The schedule currently runs `catalog:sync` hourly.
+Admins can also trigger a one-off sync from Admin → Products. That request runs the same command on the web server, so it uses the production server's feed access; no SSH or browser terminal is required.
+
+For local sync through the server, point local `NEOTECH_PRODUCTS_URL` and `NEOTECH_CATEGORIES_URL` to `https://sentra.ge/api/catalog-feed/products` and `/categories`. Set local `NEOTECH_PROXY_HOST=sentra.ge` and `NEOTECH_PROXY_USERNAME` / `NEOTECH_PROXY_PASSWORD` to the production proxy credentials. The command sends those credentials only to that exact HTTPS host.
 
 ## First run order
 

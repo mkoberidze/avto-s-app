@@ -40,6 +40,19 @@ Then:
 ```
 
 Without snapshots, sync uses https://shop.neotech.ge/data/products.json and `category.json` (may 403 if your IP is not whitelisted).
+Admins can also start a sync from Admin → Products; the server makes the feed request, so this works when the feed only allows the production server IP.
+
+For local `catalog:sync` when Neotech only allows the production server IP, configure `CATALOG_PROXY_USERNAME` and `CATALOG_PROXY_PASSWORD` in production with a unique strong credential, then use the same credentials locally:
+
+```dotenv
+NEOTECH_PRODUCTS_URL=https://sentra.ge/api/catalog-feed/products
+NEOTECH_CATEGORIES_URL=https://sentra.ge/api/catalog-feed/categories
+NEOTECH_PROXY_HOST=sentra.ge
+NEOTECH_PROXY_USERNAME=your-proxy-username
+NEOTECH_PROXY_PASSWORD=your-proxy-password
+```
+
+The proxy exposes only those two fixed feeds, requires Basic Auth over HTTPS, and is rate-limited. Never use these credentials over plain HTTP or commit them.
 
 ## Tests
 

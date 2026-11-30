@@ -5,6 +5,13 @@ return [
     'categories_url' => env('NEOTECH_CATEGORIES_URL', 'https://shop.neotech.ge/data/category.json'),
     'brand_feature_key' => 'ბრენდი',
     'timeout' => (int) env('NEOTECH_TIMEOUT', 60),
+    'proxy' => [
+        'username' => env('CATALOG_PROXY_USERNAME', ''),
+        'password' => env('CATALOG_PROXY_PASSWORD', ''),
+        'client_host' => env('NEOTECH_PROXY_HOST', ''),
+        'client_username' => env('NEOTECH_PROXY_USERNAME', ''),
+        'client_password' => env('NEOTECH_PROXY_PASSWORD', ''),
+    ],
     'nav_featured_ids' => [32, 77, 66, 61, 155, 103, 85, 70],
     'category_parent_overrides' => [
         152 => 77,

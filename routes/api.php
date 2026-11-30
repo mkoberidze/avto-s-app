@@ -6,6 +6,9 @@ use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\CatalogController;
 use App\Http\Controllers\AdminProductController;
 use App\Http\Controllers\AdminCategoryController;
+use App\Http\Controllers\AdminCatalogSyncController;
+use App\Http\Controllers\CatalogFeedProxyController;
+use App\Http\Middleware\AuthenticateCatalogFeedProxy;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\AdminOrderController;
 use App\Http\Controllers\ContactController;
@@ -31,6 +34,11 @@ Route::middleware('auth:sanctum')->group(function () {
 
 Route::get('settings', [SettingsController::class, 'index']);
 
+Route::middleware([AuthenticateCatalogFeedProxy::class, 'throttle:30,1'])->prefix('catalog-feed')->group(function () {
+    Route::get('/categories', [CatalogFeedProxyController::class, 'categories']);
+    Route::get('/products', [CatalogFeedProxyController::class, 'products']);
+});
+
 Route::middleware('throttle:120,1')->group(function () {
     Route::get('categories', [CatalogController::class, 'categories']);
     Route::get('brands', [CatalogController::class, 'brands']);
@@ -39,6 +47,7 @@ Route::middleware('throttle:120,1')->group(function () {
 });
 
 Route::middleware(['auth:sanctum', 'role:admin'])->prefix('admin')->group(function () {
+    Route::post('/catalog/sync', AdminCatalogSyncController::class)->middleware('throttle:1,5');
     Route::post('/settings/upload-logo', [SettingsController::class, 'uploadLogo']);
     Route::post('/settings/upload-favicon', [SettingsController::class, 'uploadFavicon']);
     Route::post('/settings/upload-carousel', [SettingsController::class, 'uploadCarouselImage']);

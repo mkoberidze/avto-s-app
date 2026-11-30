@@ -7,6 +7,7 @@ use App\Models\BrandPromotion;
 use App\Models\Product;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Http\Client\Request;
 use Tests\Fixtures\CatalogFeed;
 use Tests\TestCase;
 
@@ -52,6 +53,54 @@ class CatalogTest extends TestCase
             }
             $this->assertEquals($row, $second[$i]);
         }
+    }
+
+    public function test_sync_sends_basic_auth_only_to_configured_https_proxy_host(): void
+    {
+        $categoriesUrl = 'https://sentra.test/api/catalog-feed/categories';
+        $productsUrl = 'https://sentra.test/api/catalog-feed/products';
+        config([
+            'catalog.categories_url' => $categoriesUrl,
+            'catalog.products_url' => $productsUrl,
+            'catalog.proxy.client_host' => 'sentra.test',
+            'catalog.proxy.client_username' => 'local-sync',
+            'catalog.proxy.client_password' => 'local-secret',
+        ]);
+        Http::fake(function (Request $request, array $options) use ($categoriesUrl, $productsUrl) {
+            $this->assertSame(['local-sync', 'local-secret'], $options['auth'] ?? null);
+
+            return Http::response($request->url() === $categoriesUrl
+                ? CatalogFeed::categories()
+                : CatalogFeed::products());
+        });
+
+        $this->artisan('catalog:sync')->assertSuccessful();
+
+        Http::assertSentCount(2);
+    }
+
+    public function test_sync_never_sends_proxy_credentials_to_another_host(): void
+    {
+        $categoriesUrl = 'https://other.example/categories.json';
+        $productsUrl = 'https://other.example/products.json';
+        config([
+            'catalog.categories_url' => $categoriesUrl,
+            'catalog.products_url' => $productsUrl,
+            'catalog.proxy.client_host' => 'sentra.test',
+            'catalog.proxy.client_username' => 'local-sync',
+            'catalog.proxy.client_password' => 'local-secret',
+        ]);
+        Http::fake(function (Request $request, array $options) use ($categoriesUrl) {
+            $this->assertArrayNotHasKey('auth', $options);
+
+            return Http::response($request->url() === $categoriesUrl
+                ? CatalogFeed::categories()
+                : CatalogFeed::products());
+        });
+
+        $this->artisan('catalog:sync')->assertSuccessful();
+
+        Http::assertSentCount(2);
     }
 
     public function test_sync_does_not_touch_our_columns(): void

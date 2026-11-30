@@ -212,9 +212,34 @@ class SyncCatalog extends Command
         }
 
         try {
-            $response = Http::timeout($timeout)->retry(2, 200)->get($url);
+            $request = Http::timeout($timeout)->retry(2, 200);
+            $proxyHost = strtolower(trim((string) config('catalog.proxy.client_host')));
+            $urlHost = strtolower((string) parse_url($url, PHP_URL_HOST));
+            if ($proxyHost !== '' && $urlHost === $proxyHost) {
+                if (strtolower((string) parse_url($url, PHP_URL_SCHEME)) !== 'https') {
+                    $this->error("Failed to fetch {$label}: the configured proxy must use HTTPS");
+
+                    return null;
+                }
+
+                $username = (string) config('catalog.proxy.client_username');
+                $password = (string) config('catalog.proxy.client_password');
+                if ($username === '' || $password === '') {
+                    $this->error("Failed to fetch {$label}: proxy credentials are not configured");
+
+                    return null;
+                }
+
+                $request = $request->withBasicAuth($username, $password);
+            }
+
+            $response = $request->get($url);
         } catch (\Throwable $e) {
-            $this->error("Failed to fetch {$label}: ".$e->getMessage());
+            $responseMessage = $e instanceof \Illuminate\Http\Client\RequestException
+                ? $e->response->json('message')
+                : null;
+            $message = is_string($responseMessage) ? $responseMessage : $e->getMessage();
+            $this->error("Failed to fetch {$label}: ".$message);
 
             return null;
         }

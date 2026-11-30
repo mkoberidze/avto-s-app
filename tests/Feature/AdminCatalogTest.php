@@ -56,6 +56,45 @@ class AdminCatalogTest extends TestCase
         $this->getJson('/api/admin/products')->assertOk()->assertJsonStructure(['products', 'total', 'page', 'per_page']);
     }
 
+    public function test_only_admins_can_trigger_catalog_sync(): void
+    {
+        $this->postJson('/api/admin/catalog/sync')->assertUnauthorized();
+
+        Sanctum::actingAs($this->user());
+        $this->postJson('/api/admin/catalog/sync')->assertForbidden();
+    }
+
+    public function test_admin_can_trigger_catalog_sync_and_get_command_output(): void
+    {
+        Http::fake([
+            CatalogFeed::categoriesUrl() => Http::response(CatalogFeed::categories()),
+            CatalogFeed::productsUrl() => Http::response(CatalogFeed::products()),
+        ]);
+        Sanctum::actingAs($this->admin());
+
+        $this->postJson('/api/admin/catalog/sync')
+            ->assertOk()
+            ->assertJsonPath('message', 'Catalog sync completed.')
+            ->assertJsonPath('output', fn ($output) => str_contains($output, 'products upserted: 12'));
+
+        $this->assertSame(12, Product::query()->count());
+    }
+
+    public function test_admin_catalog_sync_reports_feed_failure(): void
+    {
+        Http::fake([
+            CatalogFeed::categoriesUrl() => Http::response([], 503),
+        ]);
+        Sanctum::actingAs($this->admin());
+
+        $this->postJson('/api/admin/catalog/sync')
+            ->assertStatus(502)
+            ->assertJsonPath('message', 'Catalog sync failed.')
+            ->assertJsonPath('output', fn ($output) => str_contains($output, 'Failed to fetch categories: HTTP request returned status code 503'));
+
+        $this->assertSame(0, Product::query()->count());
+    }
+
     public function test_admin_can_start_and_end_a_brand_promotion(): void
     {
         $this->syncFeed();

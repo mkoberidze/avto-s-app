@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Pencil, Search, X } from 'lucide-react';
-import { getAdminCategories, getAdminProduct, getAdminProducts, updateAdminProduct } from '../../api/admin.js';
+import { Pencil, RefreshCw, Search, X } from 'lucide-react';
+import { getAdminCategories, getAdminProduct, getAdminProducts, syncAdminCatalog, updateAdminProduct } from '../../api/admin.js';
 import { getBrands } from '../../api/catalog.js';
 import { useI18n } from '../../contexts/i18n.js';
 import { Button, formatPrice } from '../storefront/ui.jsx';
@@ -11,6 +11,7 @@ export default function ProductsSection() {
     const [total, setTotal] = useState(0);
     const [page, setPage] = useState(1);
     const [loading, setLoading] = useState(true);
+    const [syncing, setSyncing] = useState(false);
     const [error, setError] = useState(false);
     const [toast, setToast] = useState('');
     const [q, setQ] = useState('');
@@ -66,17 +67,41 @@ export default function ProductsSection() {
         }
     }
 
+    async function syncCatalog() {
+        if (!window.confirm(t('admin.sync_confirm'))) return;
+        setSyncing(true);
+        setToast('');
+        try {
+            const result = await syncAdminCatalog();
+            setToast(`${t('admin.sync_complete')}\n${result.output}`);
+            getAdminCategories().then((rows) => setCategories(Array.isArray(rows) ? rows : []));
+            getBrands().then((rows) => setBrands(Array.isArray(rows) ? rows : []));
+            await load(page);
+        } catch (requestError) {
+            const output = requestError.response?.data?.output;
+            setToast(output ? `${t('admin.sync_failed')}\n${output}` : t('admin.sync_failed'));
+        } finally {
+            setSyncing(false);
+        }
+    }
+
     const pages = Math.max(1, Math.ceil(total / perPage));
 
     return (
         <div>
-            {toast ? <p className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{toast}</p> : null}
+            {toast ? <p className="mb-4 whitespace-pre-wrap rounded-lg bg-slate-100 px-4 py-3 text-sm font-semibold text-navy">{toast}</p> : null}
             <div className="flex flex-wrap items-end justify-between gap-4">
                 <div>
                     <p className="section-kicker">{t('admin.inventory')}</p>
                     <h1 className="section-title">{t('admin.products')}</h1>
                     <p className="mt-2 text-sm text-muted">{t('admin.inventory_text')}</p>
                 </div>
+                <Button type="button" onClick={syncCatalog} disabled={syncing}>
+                    <span className="inline-flex items-center gap-2">
+                        <RefreshCw size={16} className={syncing ? 'animate-spin' : ''} />
+                        {syncing ? t('admin.syncing') : t('admin.sync_now')}
+                    </span>
+                </Button>
             </div>
             <div className="mt-7 overflow-hidden rounded-2xl border border-line bg-white">
                 <form
