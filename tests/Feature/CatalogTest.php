@@ -7,6 +7,7 @@ use App\Models\BrandPromotion;
 use App\Models\Product;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Http\Client\Request;
 use Tests\Fixtures\CatalogFeed;
 use Tests\TestCase;
@@ -53,6 +54,136 @@ class CatalogTest extends TestCase
             }
             $this->assertEquals($row, $second[$i]);
         }
+    }
+
+    public function test_sync_writes_a_detailed_summary_to_catalog_sync_log(): void
+    {
+        $this->fakeFeed();
+        $entries = [];
+
+        Log::listen(function ($event) use (&$entries) {
+            if (isset($event->context['run_id'])) {
+                $entries[] = [
+                    'message' => $event->message,
+                    'context' => $event->context,
+                ];
+            }
+        });
+
+        $this->artisan('catalog:sync')->assertSuccessful();
+
+        $completion = collect($entries)->firstWhere('message', 'Catalog sync completed.');
+        $this->assertNotNull($completion);
+        $this->assertSame(11, $completion['context']['categories_upserted']);
+        $this->assertSame(12, $completion['context']['products_upserted']);
+        $this->assertSame(12, $completion['context']['new_products']);
+        $this->assertSame(0, $completion['context']['products_marked_gone']);
+        $this->assertArrayHasKey('duration_seconds', $completion['context']);
+        $this->assertArrayHasKey('peak_memory_mb', $completion['context']);
+        $this->assertNotEmpty($completion['context']['run_id']);
+    }
+
+    public function test_sync_logs_added_updated_and_removed_products_with_values(): void
+    {
+        $products = CatalogFeed::products();
+        Http::fake(function (Request $request) use (&$products) {
+            return Http::response(str_contains($request->url(), 'category.json')
+                ? CatalogFeed::categories()
+                : $products);
+        });
+        $entries = [];
+        Log::listen(function ($event) use (&$entries) {
+            if (isset($event->context['run_id'])) {
+                $entries[] = [
+                    'message' => $event->message,
+                    'context' => $event->context,
+                ];
+            }
+        });
+
+        $this->artisan('catalog:sync')->assertSuccessful();
+        $entries = [];
+        Product::query()->whereKey(104)->update(['in_feed' => false]);
+
+        $products[0]['product'] = 'Updated IP camera A';
+        $products[0]['price'] = '125.00';
+        $products = array_values(array_filter(
+            $products,
+            fn (array $product) => $product['product_id'] !== '102'
+        ));
+        $products[] = CatalogFeed::product('113', '36', 'CAM-113', 'New IP camera', 'Hikvision', '75.00', '1', '**');
+
+        $this->artisan('catalog:sync')->assertSuccessful();
+
+        $updated = collect($entries)->first(fn ($entry) => ($entry['context']['event'] ?? null) === 'product_updated'
+            && ($entry['context']['product_id'] ?? null) === 101);
+        $this->assertNotNull($updated);
+        $this->assertSame(
+            ['from' => 'IP camera A', 'to' => 'Updated IP camera A'],
+            $updated['context']['fields']['name_ka']
+        );
+        $this->assertSame(
+            ['from' => '100.00', 'to' => '125.00'],
+            $updated['context']['fields']['price']
+        );
+
+        $returned = collect($entries)->first(fn ($entry) => ($entry['context']['event'] ?? null) === 'product_returned_to_feed'
+            && ($entry['context']['product_id'] ?? null) === 104);
+        $this->assertNotNull($returned);
+        $this->assertSame(
+            ['from' => false, 'to' => true],
+            $returned['context']['fields']['in_feed']
+        );
+
+        $added = collect($entries)->first(fn ($entry) => ($entry['context']['event'] ?? null) === 'product_added'
+            && ($entry['context']['product_id'] ?? null) === 113);
+        $this->assertNotNull($added);
+        $this->assertSame('New IP camera', $added['context']['fields']['name_ka']);
+        $this->assertSame('75.00', $added['context']['fields']['price']);
+
+        $removed = collect($entries)->first(fn ($entry) => ($entry['context']['event'] ?? null) === 'product_removed_from_feed'
+            && ($entry['context']['product_id'] ?? null) === 102);
+        $this->assertNotNull($removed);
+        $this->assertSame('IP camera B', $removed['context']['last_known_values']['name_ka']);
+        $this->assertArrayHasKey('description_ka', $removed['context']['last_known_values']);
+        $this->assertFalse(Product::query()->find(102)->in_feed);
+
+        $completion = collect($entries)->firstWhere('message', 'Catalog sync completed.');
+        $this->assertSame(1, $completion['context']['new_products']);
+        $this->assertSame(1, $completion['context']['existing_products_updated']);
+        $this->assertSame(9, $completion['context']['existing_products_unchanged']);
+        $this->assertSame(1, $completion['context']['existing_products_returned_to_feed']);
+        $this->assertSame(1, $completion['context']['products_marked_gone']);
+        $this->assertSame(0, $completion['context']['products_physically_deleted']);
+    }
+
+    public function test_unchanged_products_do_not_generate_product_diff_entries(): void
+    {
+        $this->fakeFeed();
+        $this->artisan('catalog:sync')->assertSuccessful();
+        $entries = [];
+
+        Log::listen(function ($event) use (&$entries) {
+            if (isset($event->context['run_id'])) {
+                $entries[] = [
+                    'message' => $event->message,
+                    'context' => $event->context,
+                ];
+            }
+        });
+
+        $this->artisan('catalog:sync')->assertSuccessful();
+
+        $diffs = collect($entries)->filter(fn ($entry) => str_starts_with(
+            (string) ($entry['context']['event'] ?? ''),
+            'product_'
+        ));
+        $this->assertCount(0, $diffs);
+
+        $completion = collect($entries)->firstWhere('message', 'Catalog sync completed.');
+        $this->assertSame(0, $completion['context']['new_products']);
+        $this->assertSame(0, $completion['context']['existing_products_updated']);
+        $this->assertSame(12, $completion['context']['existing_products_unchanged']);
     }
 
     public function test_sync_sends_basic_auth_only_to_configured_https_proxy_host(): void

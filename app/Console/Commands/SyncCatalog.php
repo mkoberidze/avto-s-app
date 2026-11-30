@@ -7,6 +7,8 @@ use App\Models\Product;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class SyncCatalog extends Command
 {
@@ -20,23 +22,57 @@ class SyncCatalog extends Command
 
         $wallStart = microtime(true);
         $startedAt = Carbon::now();
+        $runId = (string) Str::uuid();
         $timeout = (int) config('catalog.timeout', 60);
         $brandKey = (string) config('catalog.brand_feature_key');
 
-        $categoriesPayload = $this->fetchList((string) config('catalog.categories_url'), $timeout, 'categories');
-        if ($categoriesPayload === null) {
-            return self::FAILURE;
-        }
+        Log::channel('catalog_sync')->info('Catalog sync started.', [
+            'run_id' => $runId,
+            'started_at' => $startedAt->toIso8601String(),
+            'timeout_seconds' => $timeout,
+            'categories_source' => $this->sourceName((string) config('catalog.categories_url')),
+            'products_source' => $this->sourceName((string) config('catalog.products_url')),
+        ]);
 
-        $productsPayload = $this->fetchList((string) config('catalog.products_url'), $timeout, 'products');
-        if ($productsPayload === null) {
+        $categoriesStarted = microtime(true);
+        $categoriesPayload = $this->fetchList((string) config('catalog.categories_url'), $timeout, 'categories', $runId);
+        if ($categoriesPayload === null) {
+            Log::channel('catalog_sync')->error('Catalog sync stopped: category feed unavailable or invalid.', [
+                'run_id' => $runId,
+                'duration_seconds' => round(microtime(true) - $wallStart, 3),
+            ]);
+
             return self::FAILURE;
         }
+        Log::channel('catalog_sync')->info('Category feed loaded.', [
+            'run_id' => $runId,
+            'records' => count($categoriesPayload),
+            'duration_seconds' => round(microtime(true) - $categoriesStarted, 3),
+        ]);
+
+        $productsStarted = microtime(true);
+        $productsPayload = $this->fetchList((string) config('catalog.products_url'), $timeout, 'products', $runId);
+        if ($productsPayload === null) {
+            Log::channel('catalog_sync')->error('Catalog sync stopped: product feed unavailable or invalid.', [
+                'run_id' => $runId,
+                'categories_received' => count($categoriesPayload),
+                'duration_seconds' => round(microtime(true) - $wallStart, 3),
+            ]);
+
+            return self::FAILURE;
+        }
+        Log::channel('catalog_sync')->info('Product feed loaded.', [
+            'run_id' => $runId,
+            'records' => count($productsPayload),
+            'duration_seconds' => round(microtime(true) - $productsStarted, 3),
+        ]);
 
         $categoryRows = [];
+        $skippedCategoryRows = 0;
         $overrides = config('catalog.category_parent_overrides', []);
         foreach ($categoriesPayload as $item) {
             if (! is_array($item) || ! isset($item['category_id'])) {
+                $skippedCategoryRows++;
                 continue;
             }
             $id = (int) $item['category_id'];
@@ -59,13 +95,32 @@ class SyncCatalog extends Command
         $knownCategoryIds = array_flip(array_column($categoryRows, 'id'));
         $fallbacks = config('catalog.category_fallbacks', []);
 
-        $existingProductIds = Product::query()->pluck('id')->map(fn ($id) => (int) $id)->all();
-        $existingSet = array_flip($existingProductIds);
-
+        $trackedProductFields = [
+            'product_code',
+            'category_id',
+            'name_ka',
+            'short_description_ka',
+            'description_ka',
+            'price',
+            'in_stock',
+            'stock_level',
+            'brand',
+            'features',
+            'images',
+            'in_feed',
+        ];
+        $existingProducts = Product::query()
+            ->get(['id', ...$trackedProductFields])
+            ->keyBy(fn (Product $product) => (int) $product->id);
         $productRows = [];
         $brands = [];
+        $skippedProductRows = 0;
+        $productsWithoutCategory = 0;
+        $fallbackCounts = [];
+        $unmappedCategoryCounts = [];
         foreach ($productsPayload as $item) {
             if (! is_array($item) || ! isset($item['product_id'])) {
+                $skippedProductRows++;
                 continue;
             }
 
@@ -83,10 +138,16 @@ class SyncCatalog extends Command
             $images = $item['images'] ?? [];
             $id = (int) $item['product_id'];
             $categoryId = isset($item['category_id']) && $item['category_id'] !== '' ? (int) $item['category_id'] : null;
-            if ($categoryId !== null && ! isset($knownCategoryIds[$categoryId])) {
-                $mapped = $fallbacks[$categoryId] ?? null;
+            if ($categoryId === null) {
+                $productsWithoutCategory++;
+            } elseif (! isset($knownCategoryIds[$categoryId])) {
+                $sourceCategoryId = $categoryId;
+                $mapped = $fallbacks[$sourceCategoryId] ?? null;
                 if ($mapped !== null) {
                     $categoryId = (int) $mapped;
+                    $fallbackCounts[$sourceCategoryId] = ($fallbackCounts[$sourceCategoryId] ?? 0) + 1;
+                } else {
+                    $unmappedCategoryCounts[$sourceCategoryId] = ($unmappedCategoryCounts[$sourceCategoryId] ?? 0) + 1;
                 }
             }
 
@@ -115,11 +176,48 @@ class SyncCatalog extends Command
         }
 
         $newCount = 0;
+        $productChanges = [];
         foreach ($productRows as $row) {
-            if (! isset($existingSet[$row['id']])) {
+            $existing = $existingProducts->get($row['id']);
+            if ($existing === null) {
                 $newCount++;
+                $productChanges[] = [
+                    'event' => 'product_added',
+                    'product_id' => $row['id'],
+                    'product_code' => $row['product_code'],
+                    'name' => $row['name_ka'],
+                    'fields' => $this->productSnapshot($row, $trackedProductFields),
+                ];
+                continue;
+            }
+
+            $changes = [];
+            foreach ($trackedProductFields as $field) {
+                $before = $this->normalizeProductValue($field, $existing->getAttribute($field));
+                $after = $this->normalizeProductValue($field, $row[$field]);
+                if ($before !== $after) {
+                    $changes[$field] = ['from' => $before, 'to' => $after];
+                }
+            }
+
+            if ($changes !== []) {
+                $productChanges[] = [
+                    'event' => $existing->in_feed ? 'product_updated' : 'product_returned_to_feed',
+                    'product_id' => $row['id'],
+                    'product_code' => $row['product_code'],
+                    'name' => $row['name_ka'],
+                    'fields' => $changes,
+                ];
             }
         }
+        $updatedCount = count(array_filter(
+            $productChanges,
+            fn ($change) => $change['event'] === 'product_updated'
+        ));
+        $returnedCount = count(array_filter(
+            $productChanges,
+            fn ($change) => $change['event'] === 'product_returned_to_feed'
+        ));
 
         foreach (array_chunk($categoryRows, 200) as $chunk) {
             Category::query()->upsert(
@@ -128,6 +226,11 @@ class SyncCatalog extends Command
                 ['parent_id', 'name_ka', 'synced_at', 'updated_at']
             );
         }
+        Log::channel('catalog_sync')->info('Categories upserted.', [
+            'run_id' => $runId,
+            'upserted' => count($categoryRows),
+            'skipped_invalid_rows' => $skippedCategoryRows,
+        ]);
 
         $productUpdateColumns = [
             'product_code',
@@ -149,15 +252,65 @@ class SyncCatalog extends Command
         foreach (array_chunk($productRows, 200) as $chunk) {
             Product::query()->upsert($chunk, ['id'], $productUpdateColumns);
         }
+        foreach ($productChanges as $change) {
+            $message = match ($change['event']) {
+                'product_added' => 'Product added to catalog feed.',
+                'product_returned_to_feed' => 'Product returned to catalog feed.',
+                default => 'Product updated from catalog feed.',
+            };
+            Log::channel('catalog_sync')->info($message, [
+                'run_id' => $runId,
+                ...$change,
+            ]);
+        }
+        Log::channel('catalog_sync')->info('Products upserted.', [
+            'run_id' => $runId,
+            'upserted' => count($productRows),
+            'new' => $newCount,
+            'updated' => $updatedCount,
+            'returned_to_feed' => $returnedCount,
+            'unchanged' => count($productRows) - count($productChanges),
+            'skipped_invalid_rows' => $skippedProductRows,
+            'without_category' => $productsWithoutCategory,
+            'category_fallbacks' => $fallbackCounts,
+            'unmapped_category_ids' => $unmappedCategoryCounts,
+            'brands_found' => count($brands),
+        ]);
 
         $feedProductIds = array_column($productRows, 'id');
+        $goneProducts = Product::query()
+            ->where('in_feed', true)
+            ->when(
+                $feedProductIds === [],
+                fn ($query) => $query->whereRaw('1 = 1'),
+                fn ($query) => $query->whereNotIn('id', $feedProductIds)
+            )
+            ->get(['id', ...$trackedProductFields]);
         $gone = Product::query()
+            ->where('in_feed', true)
             ->when(
                 $feedProductIds === [],
                 fn ($query) => $query->whereRaw('1 = 1'),
                 fn ($query) => $query->whereNotIn('id', $feedProductIds)
             )
             ->update(['in_feed' => false, 'updated_at' => $startedAt]);
+        foreach ($goneProducts as $product) {
+            Log::channel('catalog_sync')->warning('Product no longer present in catalog feed; retained in database and marked out of feed.', [
+                'run_id' => $runId,
+                'event' => 'product_removed_from_feed',
+                'product_id' => (int) $product->id,
+                'product_code' => $product->product_code,
+                'name' => $product->name_ka,
+                'last_known_values' => [
+                    ...$this->productModelSnapshot($product, $trackedProductFields),
+                    'in_feed' => true,
+                ],
+            ]);
+        }
+        Log::channel('catalog_sync')->info('Products marked out of feed.', [
+            'run_id' => $runId,
+            'count' => $gone,
+        ]);
 
         $order = 1;
         foreach (config('catalog.nav_featured_ids', []) as $categoryId) {
@@ -169,7 +322,11 @@ class SyncCatalog extends Command
         }
 
         $unpricedInStock = 0;
+        $outOfStock = 0;
         foreach ($productRows as $row) {
+            if (! $row['in_stock']) {
+                $outOfStock++;
+            }
             if ($row['in_stock'] && (float) $row['price'] <= 0) {
                 $unpricedInStock++;
             }
@@ -183,6 +340,24 @@ class SyncCatalog extends Command
             $gone,
             count($brands)
         ));
+        $duration = round(microtime(true) - $wallStart, 3);
+        $memoryPeakMb = round(memory_get_peak_usage(true) / 1024 / 1024, 1);
+        Log::channel('catalog_sync')->info('Catalog sync completed.', [
+            'run_id' => $runId,
+            'categories_upserted' => count($categoryRows),
+            'products_upserted' => count($productRows),
+            'new_products' => $newCount,
+            'existing_products_updated' => $updatedCount,
+            'existing_products_returned_to_feed' => $returnedCount,
+            'existing_products_unchanged' => count($productRows) - count($productChanges),
+            'products_marked_gone' => $gone,
+            'products_physically_deleted' => 0,
+            'brands_found' => count($brands),
+            'out_of_stock_products' => $outOfStock,
+            'in_stock_products_with_zero_price' => $unpricedInStock,
+            'duration_seconds' => $duration,
+            'peak_memory_mb' => $memoryPeakMb,
+        ]);
         if ($unpricedInStock > 0) {
             $this->warn(sprintf(
                 'in-stock products with feed price 0.00: %d (shown as price on request)',
@@ -192,21 +367,92 @@ class SyncCatalog extends Command
 
         $this->info(sprintf(
             'duration: %.2fs | peak memory: %.1f MB',
-            microtime(true) - $wallStart,
-            memory_get_peak_usage(true) / 1024 / 1024
+            $duration,
+            $memoryPeakMb
         ));
 
         return self::SUCCESS;
     }
 
     /**
+     * @param  list<string>  $fields
+     * @return array<string, mixed>
+     */
+    private function productSnapshot(array $row, array $fields): array
+    {
+        $snapshot = [];
+        foreach ($fields as $field) {
+            $snapshot[$field] = $this->normalizeProductValue($field, $row[$field]);
+        }
+
+        return $snapshot;
+    }
+
+    /**
+     * @param  list<string>  $fields
+     * @return array<string, mixed>
+     */
+    private function productModelSnapshot(Product $product, array $fields): array
+    {
+        $snapshot = [];
+        foreach ($fields as $field) {
+            $snapshot[$field] = $this->normalizeProductValue($field, $product->getAttribute($field));
+        }
+
+        return $snapshot;
+    }
+
+    private function normalizeProductValue(string $field, mixed $value): mixed
+    {
+        if (in_array($field, ['features', 'images'], true)) {
+            if (is_string($value)) {
+                $decoded = json_decode($value, true);
+
+                return is_array($decoded) ? $this->normalizeJsonValue($decoded) : null;
+            }
+
+            return is_array($value) ? $this->normalizeJsonValue($value) : null;
+        }
+
+        return match ($field) {
+            'category_id' => $value === null ? null : (int) $value,
+            'price' => number_format((float) $value, 2, '.', ''),
+            'in_stock' => (bool) $value,
+            'product_code', 'name_ka', 'short_description_ka', 'description_ka', 'stock_level', 'brand' => $value === null ? null : (string) $value,
+            default => $value,
+        };
+    }
+
+    private function normalizeJsonValue(array $value): array
+    {
+        if (! array_is_list($value)) {
+            ksort($value, SORT_STRING);
+        }
+
+        foreach ($value as $key => $item) {
+            if (is_array($item)) {
+                $value[$key] = $this->normalizeJsonValue($item);
+            }
+        }
+
+        return $value;
+    }
+
+    /**
      * @return list<mixed>|null
      */
-    private function fetchList(string $url, int $timeout, string $label): ?array
+    private function fetchList(string $url, int $timeout, string $label, string $runId): ?array
     {
         $path = $this->localPath($url);
         if ($path !== null) {
             $data = $this->decodeJsonList($this->readLocalFile($path, $label), $label);
+            if ($data === null) {
+                Log::channel('catalog_sync')->error('Local catalog feed could not be read or was invalid.', [
+                    'run_id' => $runId,
+                    'feed' => $label,
+                    'source' => 'local_file',
+                ]);
+            }
 
             return $data;
         }
@@ -240,17 +486,52 @@ class SyncCatalog extends Command
                 : null;
             $message = is_string($responseMessage) ? $responseMessage : $e->getMessage();
             $this->error("Failed to fetch {$label}: ".$message);
+            Log::channel('catalog_sync')->error('Catalog feed request failed.', [
+                'run_id' => $runId,
+                'feed' => $label,
+                'source' => $this->sourceName($url),
+                'error' => $message,
+            ]);
 
             return null;
         }
 
         if (! $response->successful()) {
             $this->error("Failed to fetch {$label}: HTTP ".$response->status());
+            Log::channel('catalog_sync')->error('Catalog feed returned an unsuccessful HTTP status.', [
+                'run_id' => $runId,
+                'feed' => $label,
+                'source' => $this->sourceName($url),
+                'http_status' => $response->status(),
+            ]);
 
             return null;
         }
 
-        return $this->decodeJsonList($response->body(), $label);
+        $data = $this->decodeJsonList($response->body(), $label);
+        if ($data === null) {
+            Log::channel('catalog_sync')->error('Catalog feed response was invalid.', [
+                'run_id' => $runId,
+                'feed' => $label,
+                'source' => $this->sourceName($url),
+                'http_status' => $response->status(),
+                'response_bytes' => strlen($response->body()),
+            ]);
+        }
+
+        return $data;
+    }
+
+    private function sourceName(string $url): string
+    {
+        $path = $this->localPath($url);
+        if ($path !== null) {
+            return 'local_file';
+        }
+
+        $host = parse_url($url, PHP_URL_HOST);
+
+        return is_string($host) ? $host : 'configured_source';
     }
 
     private function localPath(string $url): ?string

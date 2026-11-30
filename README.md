@@ -54,6 +54,8 @@ NEOTECH_PROXY_PASSWORD=your-proxy-password
 
 The proxy exposes only those two fixed feeds, requires Basic Auth over HTTPS, and is rate-limited. Never use these credentials over plain HTTP or commit them.
 
+Each catalog sync also writes a detailed daily log to `storage/logs/catalog-sync-YYYY-MM-DD.log` (30 days by default). It records feed results and summary counts, plus per-product field-level old/new values for additions, updates, and products returning to the feed. Products missing from the feed are logged with their last-known values; they are marked out of feed, not physically deleted. Category fallback counts, zero-price stock counts, duration, and peak memory are included. Configure retention with `CATALOG_SYNC_LOG_DAYS`.
+
 ## Tests
 
 ```bash

@@ -53,6 +53,8 @@ Admins can also trigger a one-off sync from Admin → Products. That request run
 
 For local sync through the server, point local `NEOTECH_PRODUCTS_URL` and `NEOTECH_CATEGORIES_URL` to `https://sentra.ge/api/catalog-feed/products` and `/categories`. Set local `NEOTECH_PROXY_HOST=sentra.ge` and `NEOTECH_PROXY_USERNAME` / `NEOTECH_PROXY_PASSWORD` to the production proxy credentials. The command sends those credentials only to that exact HTTPS host.
 
+Each sync writes detailed records to `storage/logs/catalog-sync-YYYY-MM-DD.log`, including per-product field-level before/after values and last-known values for products missing from the feed. Those products are marked out of feed, not physically deleted. Logs are retained for 30 days by default (`CATALOG_SYNC_LOG_DAYS`).
+
 ## First run order
 
 1. `php artisan app:doctor` — fix every `FAIL`. `WARN` on `APP_DEBUG`/`APP_ENV` should not appear in production. HTTP **403** on the Neotech feeds means this server IP is not whitelisted.
