@@ -6,10 +6,13 @@ import { Button, formatPrice, PromotionCountdown } from '../storefront/ui.jsx';
 export default function PromoCodesSection() {
     const t = useI18n();
     const [promoCodes, setPromoCodes] = useState([]);
+    const [brands, setBrands] = useState([]);
     const [durations, setDurations] = useState([1, 3, 7, 8, 14, 30]);
     const [code, setCode] = useState('');
     const [discount, setDiscount] = useState('10');
     const [duration, setDuration] = useState('8');
+    const [appliesTo, setAppliesTo] = useState('all');
+    const [selectedBrands, setSelectedBrands] = useState([]);
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
@@ -22,6 +25,7 @@ export default function PromoCodesSection() {
         try {
             const data = await getAdminPromoCodes();
             setPromoCodes(data.promo_codes || []);
+            setBrands(data.brands || []);
             setDurations(data.durations || [1, 3, 7, 8, 14, 30]);
             setVisitTrackingNote(data.visit_tracking_note || '');
         } catch {
@@ -43,8 +47,12 @@ export default function PromoCodesSection() {
                 code: code.trim(),
                 discount_percent: Number(discount),
                 duration_days: Number(duration),
+                applies_to: appliesTo,
+                brands: appliesTo === 'brands' ? selectedBrands : [],
             });
             setCode('');
+            setSelectedBrands([]);
+            setAppliesTo('all');
             setNotice(t('admin.promo_code_created'));
             await load();
         } catch (err) {
@@ -108,8 +116,39 @@ export default function PromoCodesSection() {
                         {durations.map((days) => <option key={days} value={days}>{days} {t('admin.days')}</option>)}
                     </select>
                 </label>
+                <fieldset className="sm:col-span-2 lg:col-span-4">
+                    <legend className="form-label">{t('admin.promo_applies_to')}</legend>
+                    <div className="mt-2 flex flex-wrap gap-4">
+                        <label className="flex items-center gap-2 text-sm text-navy">
+                            <input type="radio" name="promo-applies-to" value="all" checked={appliesTo === 'all'} onChange={() => setAppliesTo('all')} />
+                            {t('admin.promo_all_products')}
+                        </label>
+                        <label className="flex items-center gap-2 text-sm text-navy">
+                            <input type="radio" name="promo-applies-to" value="brands" checked={appliesTo === 'brands'} onChange={() => setAppliesTo('brands')} />
+                            {t('admin.promo_specific_brands')}
+                        </label>
+                    </div>
+                    {appliesTo === 'brands' ? (
+                        brands.length ? (
+                            <div className="mt-3 grid max-h-48 gap-2 overflow-y-auto rounded-lg border border-line p-3 sm:grid-cols-2 lg:grid-cols-3">
+                                {brands.map((brand) => (
+                                    <label key={brand} className="flex items-center gap-2 text-sm text-navy">
+                                        <input
+                                            type="checkbox"
+                                            checked={selectedBrands.includes(brand)}
+                                            onChange={(event) => setSelectedBrands((current) => event.target.checked
+                                                ? [...current, brand]
+                                                : current.filter((value) => value !== brand))}
+                                        />
+                                        {brand}
+                                    </label>
+                                ))}
+                            </div>
+                        ) : <p className="mt-2 text-sm text-muted">{t('admin.promo_brands_unavailable')}</p>
+                    ) : null}
+                </fieldset>
                 <div className="flex items-end">
-                    <Button type="submit" className="w-full" disabled={busy || code.trim().length < 3}>
+                    <Button type="submit" className="w-full" disabled={busy || code.trim().length < 3 || (appliesTo === 'brands' && selectedBrands.length === 0)}>
                         {busy ? t('admin.promo_code_saving') : t('admin.promo_code_create')}
                     </Button>
                 </div>
@@ -130,6 +169,11 @@ export default function PromoCodesSection() {
                                     <div>
                                         <h3 className="font-bold text-navy">{promoCode.code} · {promoCode.discount_percent}%</h3>
                                         <p className="mt-1 text-xs text-muted">{t(status)} · {promoCode.duration_days} {t('admin.days')}</p>
+                                        <p className="mt-1 text-xs text-muted">
+                                            {promoCode.applies_to === 'brands'
+                                                ? `${t('admin.promo_specific_brands')}: ${promoCode.brands.join(', ')}`
+                                                : t('admin.promo_all_products')}
+                                        </p>
                                     </div>
                                     {promoCode.is_active ? (
                                         <Button variant="danger" className="min-h-9 px-3 py-1.5" disabled={busy} onClick={() => end(promoCode.id)}>

@@ -4,7 +4,7 @@ Georgian-only B2B shop. Catalog is synced from the Neotech JSON feed (`catalog:s
 
 Admins can also create brand promotions from the Promotions section. A promotion starts immediately, applies to priced products of that brand, and expires after its selected duration.
 
-Admins can create time-limited promo codes in the Promo Codes section. Codes can be applied in the cart or shared as a direct link (for example, `/saechvo10`); the server validates the code and calculates its discount when an order is submitted.
+Admins can create time-limited promo codes in the Promo Codes section for all products or selected brands. Codes can be applied in the cart or shared as a direct link (for example, `/saechvo10`); the server validates the code and calculates its discount when an order is submitted.
 
 See [docs/DEPLOY.md](docs/DEPLOY.md) for production.
 

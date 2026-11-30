@@ -20,7 +20,7 @@ function clientToken() {
 export default function CheckoutPage() {
     const t = useI18n();
     const { isAuthenticated, loading, user } = useAuth();
-    const { items, promo, promoExpiresAt, promoActive, promoDiscount, promoNotice: promoStatusNotice, subtotal, total, removeItem, applyPromoCode, validatePromoCode, removePromoCode, refreshPrices, clear } = useCart();
+    const { items, promo, promoExpiresAt, promoActive, promoDiscount, linePromoDiscounts, promoNotice: promoStatusNotice, subtotal, total, removeItem, applyPromoCode, validatePromoCode, removePromoCode, refreshPrices, clear } = useCart();
     const tokenRef = useRef(clientToken());
     const [name, setName] = useState('');
     const [address, setAddress] = useState('');
@@ -231,9 +231,9 @@ export default function CheckoutPage() {
                         <input required name="customer_name" value={name} onChange={(e) => setName(e.target.value)} className="form-input" maxLength={100} />
                     </label>
                     <label className="form-label">{t('checkout.phone')}
-                        <div className="relative">
-                            <Phone className="absolute left-3 top-3.5 text-muted" size={17} />
-                            <input name="phone" value={user?.phone || ''} readOnly className="form-input bg-surface pl-10" />
+                        <div className="relative mt-2">
+                            <Phone className="absolute left-4 top-1/2 -translate-y-1/2 text-muted" size={17} />
+                            <input name="phone" value={user?.phone || ''} readOnly className="form-input !mt-0 bg-surface !pl-12" />
                         </div>
                     </label>
                     <label className="form-label sm:col-span-2">{t('checkout.address')}
@@ -280,22 +280,29 @@ export default function CheckoutPage() {
                 </div>
                 <aside className="h-fit rounded-xl bg-surface p-6">
                     <div className="space-y-3 border-b border-line pb-5">
-                        {items.map((item) => (
+                        {items.map((item, index) => (
                             <div key={item.id} className={`flex justify-between gap-4 text-sm ${unavailableIds.has(item.id) ? 'text-red-600' : ''}`}>
-                                <span className="line-clamp-1 text-muted">{item.quantity} × {item.snapshot.name}</span>
+                                <div className="min-w-0">
+                                    <span className="line-clamp-1 text-muted">{item.quantity} × {item.snapshot.name}</span>
+                                    {promo && promoActive && linePromoDiscounts[index] > 0 ? (
+                                        <span className="mt-1 block text-xs font-semibold text-emerald-700">
+                                            {t('cart.promo_item_discount')} ({promo.code}): −{linePromoDiscounts[index].toFixed(2)} ₾
+                                        </span>
+                                    ) : null}
+                                </div>
                                 <strong className="shrink-0">{(livePrice(item.snapshot) * item.quantity).toFixed(2)} ₾</strong>
                             </div>
                         ))}
                     </div>
                     <div className="space-y-2 border-b border-line py-4 text-sm">
-                        <div className="flex justify-between text-muted">
+                        <div className="flex justify-between gap-2 text-muted">
                             <span>{t('cart.subtotal')}</span>
-                            <span>{subtotal.toFixed(2)} ₾</span>
+                            <span className="shrink-0 whitespace-nowrap">{subtotal.toFixed(2)} ₾</span>
                         </div>
                         {promo && promoActive ? (
-                            <div className="flex justify-between font-semibold text-emerald-700">
-                                <span>{t('cart.promo_discount')} ({promo.code})</span>
-                                <span>−{promoDiscount.toFixed(2)} ₾</span>
+                            <div className="flex justify-between gap-2 font-semibold text-emerald-700">
+                                <span>{t('cart.promo_total_discount')} ({promo.code})</span>
+                                <span className="shrink-0 whitespace-nowrap">−{promoDiscount.toFixed(2)} ₾</span>
                             </div>
                         ) : null}
                     </div>

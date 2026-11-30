@@ -26,6 +26,9 @@ export default function PromoCodeBanner() {
                     {promoActive ? (
                         <span className="ml-1 inline-flex flex-wrap items-center gap-x-2">
                             <strong>{promo.code} · −{promo.discount_percent}%</strong>
+                            {promo.applies_to === 'brands' && promo.brands?.length ? (
+                                <span>{t('cart.promo_brands')}: {promo.brands.join(', ')}</span>
+                            ) : null}
                             <span>{t('cart.promo_remaining')} <PromotionCountdown endsAt={promoExpiresAt} /></span>
                         </span>
                     ) : null}

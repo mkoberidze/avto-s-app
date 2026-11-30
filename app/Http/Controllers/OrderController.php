@@ -109,6 +109,8 @@ class OrderController extends Controller
         $snapshots = [];
         $subtotalCents = 0;
         $promotions = BrandPromotions::activeMap();
+        $promoCodeValue = trim((string) ($data['promo_code'] ?? ''));
+        $promoCode = $promoCodeValue === '' ? null : PromoCodes::active($promoCodeValue);
 
         foreach ($merged as $productId => $quantity) {
             $product = Product::query()->find($productId);
@@ -136,6 +138,7 @@ class OrderController extends Controller
                 'price_snapshot' => number_format($unitPriceCents / 100, 2, '.', ''),
                 'quantity' => $quantity,
                 'line_total_cents' => $lineTotalCents,
+                'promo_eligible' => $promoCode?->appliesToBrand($product->brand) ?? true,
             ];
             $subtotalCents += $lineTotalCents;
         }
@@ -147,14 +150,16 @@ class OrderController extends Controller
             ], 422);
         }
 
-        $promoCodeValue = trim((string) ($data['promo_code'] ?? ''));
-        $promoCode = $promoCodeValue === '' ? null : PromoCodes::active($promoCodeValue);
         if ($promoCodeValue !== '' && ! $promoCode) {
             return $this->changedTotalResponse($data, $snapshots, $subtotalCents, 0, true);
         }
 
+        $eligibleSubtotalCents = array_sum(array_map(
+            fn (array $snapshot) => $snapshot['promo_eligible'] ? $snapshot['line_total_cents'] : 0,
+            $snapshots
+        ));
         $promoDiscountCents = $promoCode
-            ? intdiv($subtotalCents * $promoCode->discount_percent + 50, 100)
+            ? intdiv($eligibleSubtotalCents * $promoCode->discount_percent + 50, 100)
             : 0;
         $totalCents = max(0, $subtotalCents - $promoDiscountCents);
         $expectedTotalCents = (int) round((float) $data['expected_total'] * 100);
@@ -163,11 +168,22 @@ class OrderController extends Controller
             return $this->changedTotalResponse($data, $snapshots, $subtotalCents, $promoDiscountCents, false);
         }
 
-        $lineTotals = array_column($snapshots, 'line_total_cents');
-        $lineDiscounts = PromoDiscountAllocator::allocate(
-            $lineTotals,
+        $eligibleLineTotals = [];
+        $eligibleIndexes = [];
+        foreach ($snapshots as $index => $snapshot) {
+            if ($snapshot['promo_eligible']) {
+                $eligibleIndexes[] = $index;
+                $eligibleLineTotals[] = $snapshot['line_total_cents'];
+            }
+        }
+        $eligibleDiscounts = PromoDiscountAllocator::allocate(
+            $eligibleLineTotals,
             $promoCode?->discount_percent ?? 0
         );
+        $lineDiscounts = array_fill(0, count($snapshots), 0);
+        foreach ($eligibleIndexes as $index => $snapshotIndex) {
+            $lineDiscounts[$snapshotIndex] = $eligibleDiscounts[$index];
+        }
         foreach ($snapshots as $index => &$snapshot) {
             $snapshot['promo_discount'] = number_format($lineDiscounts[$index] / 100, 2, '.', '');
             $snapshot['final_total'] = number_format(
@@ -177,6 +193,7 @@ class OrderController extends Controller
                 ''
             );
             unset($snapshot['line_total_cents']);
+            unset($snapshot['promo_eligible']);
         }
         unset($snapshot);
 

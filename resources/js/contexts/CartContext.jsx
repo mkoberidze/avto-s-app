@@ -102,6 +102,37 @@ export function livePrice(snapshot, now = Date.now()) {
     return Number(snapshot?.original_price) || discounted;
 }
 
+export function promoLineDiscounts(items, promo, now = Date.now()) {
+    const discounts = items.map(() => 0);
+    if (!promo || !promo.expires_at || Date.parse(promo.expires_at) <= now) return discounts;
+
+    const eligibleLines = items
+        .map((item, index) => ({
+            index,
+            totalCents: Math.round(livePrice(item.snapshot, now) * 100) * item.quantity,
+            eligible: promo.applies_to !== 'brands'
+                || (Array.isArray(promo.brands) && promo.brands.includes(item.snapshot.brand)),
+        }))
+        .filter((line) => line.eligible);
+    const eligibleTotalCents = eligibleLines.reduce((sum, line) => sum + line.totalCents, 0);
+    const targetDiscountCents = Math.floor((eligibleTotalCents * Number(promo.discount_percent) + 50) / 100);
+    let allocatedCents = 0;
+    const remainders = eligibleLines.map((line) => {
+        const numerator = line.totalCents * Number(promo.discount_percent);
+        const discountCents = Math.floor(numerator / 100);
+        discounts[line.index] = discountCents;
+        allocatedCents += discountCents;
+        return { index: line.index, remainder: numerator % 100 };
+    });
+
+    remainders.sort((left, right) => right.remainder - left.remainder || left.index - right.index);
+    for (let remaining = targetDiscountCents - allocatedCents, index = 0; remaining > 0; remaining -= 1, index += 1) {
+        discounts[remainders[index].index] += 1;
+    }
+
+    return discounts.map((discountCents) => discountCents / 100);
+}
+
 function readCart() {
     try {
         const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
@@ -119,6 +150,7 @@ function readCart() {
                     promotion_ends_at: item.snapshot?.promotion_ends_at || null,
                     image: item.snapshot?.image || '',
                     product_code: item.snapshot?.product_code || '',
+                    brand: item.snapshot?.brand || '',
                 },
             }));
     } catch {
@@ -371,9 +403,8 @@ export function CartProvider({ children }) {
     const subtotal = subtotalCents / 100;
     const promoExpiresAt = promo ? promoExpiration(promo) : null;
     const promoActive = promo && promoExpiresAt && Date.parse(promoExpiresAt) > now;
-    const promoDiscountCents = promoActive
-        ? Math.floor((subtotalCents * Number(promo.discount_percent) + 50) / 100)
-        : 0;
+    const linePromoDiscounts = promoActive ? promoLineDiscounts(items, promo, now) : items.map(() => 0);
+    const promoDiscountCents = linePromoDiscounts.reduce((sum, discount) => sum + Math.round(discount * 100), 0);
     const promoDiscount = promoDiscountCents / 100;
     const total = Math.max(0, subtotalCents - promoDiscountCents) / 100;
 
@@ -385,6 +416,7 @@ export function CartProvider({ children }) {
             promoNotice,
             promoActive,
             promoDiscount,
+            linePromoDiscounts,
             subtotal,
             now,
             count,
@@ -402,7 +434,7 @@ export function CartProvider({ children }) {
             refreshPrices,
             clearPromoNotice: () => setPromoNotice(''),
         }),
-        [items, promo, promoExpiresAt, promoNotice, promoActive, promoDiscount, subtotal, count, total, drawerOpen, now, applyPromoCode, validatePromoCode, removePromoCode, refreshPrices]
+        [items, promo, promoExpiresAt, promoNotice, promoActive, promoDiscount, linePromoDiscounts, subtotal, count, total, drawerOpen, now, applyPromoCode, validatePromoCode, removePromoCode, refreshPrices]
     );
 
     return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
@@ -417,6 +449,7 @@ function snapshotFor(product) {
         promotion_ends_at: product.promotion_ends_at || null,
         image: product.images?.[0] || '',
         product_code: product.product_code || '',
+        brand: product.brand || '',
     };
 }
 

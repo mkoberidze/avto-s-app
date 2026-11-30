@@ -7,7 +7,7 @@ import { Button, CartLines, EmptyState, Price, PromotionCountdown } from '../ui.
 
 export default function CartPage() {
     const t = useI18n();
-    const { items, promo, promoExpiresAt, promoActive, promoDiscount, subtotal, total, applyPromoCode, validatePromoCode, removePromoCode } = useCart();
+    const { items, promo, promoExpiresAt, promoActive, promoDiscount, applyPromoCode, validatePromoCode, removePromoCode } = useCart();
     const [code, setCode] = useState('');
     const [busy, setBusy] = useState(false);
     const [promoError, setPromoError] = useState('');
@@ -92,9 +92,9 @@ export default function CartPage() {
                                 <Price value={subtotal} />
                             </div>
                             {promo && promoActive ? (
-                                <div className="flex justify-between text-sm font-semibold text-emerald-700">
-                                    <span>{t('cart.promo_discount')} ({promo.code})</span>
-                                    <span>−{promoDiscount.toFixed(2)} ₾</span>
+                                <div className="flex justify-between gap-2 text-sm font-semibold text-emerald-700">
+                                    <span>{t('cart.promo_total_discount')} ({promo.code})</span>
+                                    <span className="shrink-0 whitespace-nowrap">−{promoDiscount.toFixed(2)} ₾</span>
                                 </div>
                             ) : null}
                             <div className="flex justify-between text-sm text-muted">

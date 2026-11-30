@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Product;
 use App\Models\PromoCode;
 use App\Models\PromoCodeVisit;
 use App\Support\PromoCodes;
@@ -59,6 +60,14 @@ class PromoCodeController extends Controller
                 ])
             )->values(),
             'durations' => self::DURATIONS,
+            'brands' => Product::query()
+                ->visible()
+                ->whereNotNull('brand')
+                ->where('brand', '!=', '')
+                ->distinct()
+                ->orderBy('brand')
+                ->pluck('brand')
+                ->values(),
             'visit_tracking_note' => 'Promotional link visits are tracked from this release onward; historical visit data is unavailable.',
         ]);
     }
@@ -117,6 +126,21 @@ class PromoCodeController extends Controller
             ],
             'discount_percent' => ['required', 'integer', 'min:1', 'max:90'],
             'duration_days' => ['required', 'integer', Rule::in(self::DURATIONS)],
+            'applies_to' => ['required', Rule::in(['all', 'brands'])],
+            'brands' => ['exclude_unless:applies_to,brands', 'required', 'array', 'min:1', 'max:100'],
+            'brands.*' => [
+                'required',
+                'string',
+                'max:120',
+                'distinct',
+                Rule::in(Product::query()
+                    ->visible()
+                    ->whereNotNull('brand')
+                    ->where('brand', '!=', '')
+                    ->distinct()
+                    ->pluck('brand')
+                    ->all()),
+            ],
         ]);
 
         $startsAt = now();
@@ -124,6 +148,8 @@ class PromoCodeController extends Controller
             'code' => $data['code'],
             'discount_percent' => $data['discount_percent'],
             'duration_days' => $data['duration_days'],
+            'applies_to' => $data['applies_to'],
+            'brands' => $data['applies_to'] === 'brands' ? $data['brands'] : null,
             'starts_at' => $startsAt,
             'ends_at' => $startsAt->copy()->addDays($data['duration_days']),
             'is_active' => true,
@@ -149,6 +175,8 @@ class PromoCodeController extends Controller
             'code' => $promoCode->code,
             'discount_percent' => $promoCode->discount_percent,
             'duration_days' => $promoCode->duration_days,
+            'applies_to' => $promoCode->applies_to ?: 'all',
+            'brands' => $promoCode->applies_to === 'brands' ? ($promoCode->brands ?? []) : [],
             'starts_at' => $promoCode->starts_at->toISOString(),
             'ends_at' => $promoCode->ends_at->toISOString(),
             'ended_manually' => ! $promoCode->is_active,

@@ -130,9 +130,12 @@ class AdminCatalogTest extends TestCase
             'code' => 'saechvo10',
             'discount_percent' => 10,
             'duration_days' => 7,
+            'applies_to' => 'all',
+            'brands' => [],
         ])->assertCreated()
             ->assertJsonPath('code', 'SAECHVO10')
             ->assertJsonPath('discount_percent', 10)
+            ->assertJsonPath('applies_to', 'all')
             ->assertJsonPath('duration_days', 7)
             ->assertJsonPath('is_active', true);
 
@@ -158,6 +161,7 @@ class AdminCatalogTest extends TestCase
             'code' => 'SAVE10',
             'discount_percent' => 10,
             'duration_days' => 7,
+            'applies_to' => 'all',
         ])->assertForbidden();
 
         Sanctum::actingAs($this->admin());
@@ -165,6 +169,7 @@ class AdminCatalogTest extends TestCase
             'code' => 'SAVE10',
             'discount_percent' => 10,
             'duration_days' => 7,
+            'applies_to' => 'all',
         ];
         $this->postJson('/api/admin/promo-codes', $payload)->assertCreated();
         $this->postJson('/api/admin/promo-codes', array_merge($payload, ['code' => 'save10']))->assertUnprocessable();
@@ -177,6 +182,31 @@ class AdminCatalogTest extends TestCase
             ->assertJsonPath('promo_codes.0.statistics.orders_completed', 0)
             ->assertJsonPath('promo_codes.0.statistics.link_conversion_rate', 0)
             ->assertJsonPath('visit_tracking_note', fn ($note) => str_contains($note, 'historical visit data is unavailable'));
+    }
+
+    public function test_admin_can_create_promo_code_for_selected_brands_only(): void
+    {
+        $this->syncFeed();
+        Sanctum::actingAs($this->admin());
+
+        $this->postJson('/api/admin/promo-codes', [
+            'code' => 'AJAX10',
+            'discount_percent' => 10,
+            'duration_days' => 8,
+            'applies_to' => 'brands',
+            'brands' => ['AJAX', 'Hikvision'],
+        ])->assertCreated()
+            ->assertJsonPath('applies_to', 'brands')
+            ->assertJsonPath('brands.0', 'AJAX')
+            ->assertJsonPath('brands.1', 'Hikvision');
+
+        $this->postJson('/api/admin/promo-codes', [
+            'code' => 'INVALIDBRAND',
+            'discount_percent' => 10,
+            'duration_days' => 8,
+            'applies_to' => 'brands',
+            'brands' => ['Not a real brand'],
+        ])->assertUnprocessable();
     }
 
     public function test_admin_otp_login_returns_admin_role_only(): void

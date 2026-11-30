@@ -142,6 +142,39 @@ class OrderTest extends TestCase
             ->assertJsonPath('promo_discount', 20);
     }
 
+    public function test_brand_scoped_promo_discount_only_applies_to_selected_brand_items(): void
+    {
+        $this->syncFeed();
+        $startsAt = now();
+        PromoCode::query()->create([
+            'code' => 'AJAX10',
+            'discount_percent' => 10,
+            'duration_days' => 8,
+            'applies_to' => 'brands',
+            'brands' => ['AJAX'],
+            'starts_at' => $startsAt,
+            'ends_at' => $startsAt->copy()->addDays(8),
+            'is_active' => true,
+        ]);
+        Sanctum::actingAs($this->user());
+
+        $response = $this->postJson('/api/orders', [
+            'customer_name' => 'Nika',
+            'address' => 'Tbilisi',
+            'promo_code' => 'AJAX10',
+            'expected_total' => '181.00',
+            'items' => [
+                ['product_id' => 101, 'quantity' => 1],
+                ['product_id' => 108, 'quantity' => 1],
+            ],
+        ])->assertCreated();
+
+        $items = Order::query()->first()->items()->orderBy('id')->get();
+        $this->assertEquals(181, $response->json('total'));
+        $this->assertEquals(9, $response->json('promo_discount'));
+        $this->assertSame(['0.00', '9.00'], $items->pluck('promo_discount')->map(fn ($amount) => (string) $amount)->all());
+    }
+
     public function test_promo_discount_is_allocated_across_lines_and_quantities(): void
     {
         $this->syncFeed();

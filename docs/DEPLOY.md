@@ -24,7 +24,7 @@ The FTP deployment workflow uploads migration files but does not execute them. A
 php artisan migrate --force
 ```
 
-For the promo-code release, this creates `promo_codes` and adds `promo_code` / `promo_discount` to `orders`. Confirm the production `.env` has the intended `DB_CONNECTION` before migrating. The reported missing-table error identifies the active connection as SQLite; production is normally configured for MySQL in this project, so verify this is intentional and that the app and migration command use the same database.
+For the promo-code release, this creates `promo_codes` and `promo_code_visits`, adds promo attribution and totals to orders, and adds all-products/selected-brands scope to promo codes. Confirm the production `.env` has the intended `DB_CONNECTION` before migrating. The reported missing-table error identifies the active connection as SQLite; production is normally configured for MySQL in this project, so verify this is intentional and that the app and migration command use the same database.
 
 ## First-time host setup
 

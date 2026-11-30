@@ -237,11 +237,11 @@ export function EmptyState({ title, body, action, cart = false }) {
 
 export function CartLines() {
     const t = useI18n();
-    const { items, setQuantity, removeItem, now } = useCart();
+    const { items, promo, promoActive, linePromoDiscounts, setQuantity, removeItem, now } = useCart();
 
     return (
         <div className="divide-y divide-line">
-            {items.map((item) => (
+            {items.map((item, index) => (
                 <div key={item.id} className="flex gap-4 py-5">
                     <Link to={`/products/${item.id}`} className="size-20 shrink-0 overflow-hidden rounded-lg bg-surface">
                         <ProductImage src={item.snapshot.image} alt={item.snapshot.name} className="h-full w-full object-cover" />
@@ -254,6 +254,11 @@ export function CartLines() {
                             <QuantityStepper value={item.quantity} onChange={(qty) => setQuantity(item.id, qty)} />
                             <Price value={livePrice(item.snapshot, now) * item.quantity} product={item.snapshot} />
                         </div>
+                        {promo && promoActive && linePromoDiscounts[index] > 0 ? (
+                            <p className="mt-2 text-xs font-semibold text-emerald-700">
+                                {t('cart.promo_item_discount')} ({promo.code}): −{formatPrice(linePromoDiscounts[index])}
+                            </p>
+                        ) : null}
                     </div>
                     <button type="button" aria-label={t('cart.remove')} onClick={() => removeItem(item.id)} className="self-start p-2 text-muted hover:text-red-600">
                         <Trash2 size={17} />
