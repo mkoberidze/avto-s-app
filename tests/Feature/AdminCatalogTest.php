@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\Category;
 use App\Models\Product;
 use App\Models\Setting;
 use App\Models\User;
@@ -120,12 +119,70 @@ class AdminCatalogTest extends TestCase
         Sanctum::actingAs($this->user());
 
         $this->getJson('/api/admin/promotions')->assertForbidden();
+        $this->getJson('/api/admin/promo-codes')->assertForbidden();
+    }
+
+    public function test_admin_can_create_and_end_a_promo_code(): void
+    {
+        Sanctum::actingAs($this->admin());
+
+        $response = $this->postJson('/api/admin/promo-codes', [
+            'code' => 'saechvo10',
+            'discount_percent' => 10,
+            'duration_days' => 7,
+        ])->assertCreated()
+            ->assertJsonPath('code', 'SAECHVO10')
+            ->assertJsonPath('discount_percent', 10)
+            ->assertJsonPath('duration_days', 7)
+            ->assertJsonPath('is_active', true);
+
+        $this->getJson('/api/promo-codes/saechvo10')
+            ->assertOk()
+            ->assertJsonPath('code', 'SAECHVO10');
+        $this->postJson('/api/promo-codes/saechvo10/visit', ['visitor_key' => str_repeat('b', 64)])
+            ->assertOk();
+
+        $this->patchJson('/api/admin/promo-codes/'.$response->json('id').'/end')
+            ->assertOk()
+            ->assertJsonPath('is_active', false);
+
+        $this->getJson('/api/promo-codes/saechvo10')->assertNotFound();
+    }
+
+    public function test_promo_codes_are_admin_only_and_must_be_unique(): void
+    {
+        $this->getJson('/api/admin/promo-codes')->assertUnauthorized();
+
+        Sanctum::actingAs($this->user());
+        $this->postJson('/api/admin/promo-codes', [
+            'code' => 'SAVE10',
+            'discount_percent' => 10,
+            'duration_days' => 7,
+        ])->assertForbidden();
+
+        Sanctum::actingAs($this->admin());
+        $payload = [
+            'code' => 'SAVE10',
+            'discount_percent' => 10,
+            'duration_days' => 7,
+        ];
+        $this->postJson('/api/admin/promo-codes', $payload)->assertCreated();
+        $this->postJson('/api/admin/promo-codes', array_merge($payload, ['code' => 'save10']))->assertUnprocessable();
+        $this->postJson('/api/admin/promo-codes', array_merge($payload, ['code' => 'bad/code']))->assertUnprocessable();
+        $this->postJson('/api/admin/promo-codes', array_merge($payload, ['code' => 'products']))->assertUnprocessable();
+        $this->postJson('/api/admin/promo-codes', array_merge($payload, ['code' => 'admin']))->assertUnprocessable();
+        $this->postJson('/api/promo-codes/SAVE10/visit', ['visitor_key' => str_repeat('a', 64)])->assertOk();
+        $this->getJson('/api/admin/promo-codes')->assertOk()
+            ->assertJsonPath('promo_codes.0.statistics.link_visits', 1)
+            ->assertJsonPath('promo_codes.0.statistics.orders_completed', 0)
+            ->assertJsonPath('promo_codes.0.statistics.link_conversion_rate', 0)
+            ->assertJsonPath('visit_tracking_note', fn ($note) => str_contains($note, 'historical visit data is unavailable'));
     }
 
     public function test_admin_otp_login_returns_admin_role_only(): void
     {
         $admin = $this->admin();
-        $otp = (new Otp())->generate($admin->phone, 'numeric', 6, 10);
+        $otp = (new Otp)->generate($admin->phone, 'numeric', 6, 10);
 
         $this->postJson('/api/auth/otp/verify', [
             'phone' => $admin->phone,
@@ -144,7 +201,7 @@ class AdminCatalogTest extends TestCase
     public function test_regular_otp_login_still_assigns_user(): void
     {
         $user = User::factory()->create(['phone' => '+995555000099']);
-        $otp = (new Otp())->generate($user->phone, 'numeric', 6, 10);
+        $otp = (new Otp)->generate($user->phone, 'numeric', 6, 10);
 
         $this->postJson('/api/auth/otp/verify', [
             'phone' => $user->phone,
@@ -249,15 +306,15 @@ class AdminCatalogTest extends TestCase
         $this->putJson('/api/admin/categories/32', ['nav_order' => null])->assertOk()->assertJsonPath('nav_order', null);
     }
 
-    public function test_settings_accept_contact_keys_and_normalize_carousel(): void
+    public function test_settings_accept_contact_keys_and_ignore_legacy_carousel_data(): void
     {
         Sanctum::actingAs($this->admin());
         Setting::set('carousel_images', json_encode(['https://example.com/a.jpg']));
 
         $get = $this->getJson('/api/settings')->assertOk()->json();
-        $this->assertIsArray($get['carousel_images']);
         $this->assertSame('', $get['store_name']);
-        $this->assertSame(['https://example.com/a.jpg'], $get['carousel_images']);
+        $this->assertArrayNotHasKey('carousel_images', $get);
+        $this->postJson('/api/admin/settings/upload-carousel')->assertNotFound();
 
         $this->postJson('/api/admin/settings', ['unknown_key' => 'x'])->assertStatus(422);
 
@@ -269,10 +326,11 @@ class AdminCatalogTest extends TestCase
             'delivery_note' => 'Call first',
         ])->assertOk()->json();
 
+        $this->postJson('/api/admin/settings', ['carousel_images' => []])->assertStatus(422);
         $this->assertSame('Sentra', $saved['store_name']);
         $this->assertSame('shop@sentra.ge', $saved['contact_email']);
         $this->assertSame('Tbilisi', $saved['address']);
-        $this->assertIsArray($saved['carousel_images']);
+        $this->assertArrayNotHasKey('carousel_images', $saved);
 
         $public = $this->getJson('/api/settings')->json();
         $this->assertSame('Sentra', $public['store_name']);

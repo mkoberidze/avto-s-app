@@ -16,6 +16,8 @@ class OrderItem extends Model
         return [
             'price_snapshot' => 'decimal:2',
             'quantity' => 'integer',
+            'promo_discount' => 'decimal:2',
+            'final_total' => 'decimal:2',
         ];
     }
 

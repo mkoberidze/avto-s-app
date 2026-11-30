@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ChevronLeft, ChevronRight, Headphones, PackageCheck, ShieldCheck, Wrench } from 'lucide-react';
+import { ArrowRight, Headphones, PackageCheck, ShieldCheck, Wrench } from 'lucide-react';
 import { getProducts } from '../../../api/catalog.js';
 import { useI18n } from '../../../contexts/i18n.js';
 import { navCategoryRoots, useStorefrontData } from '../StorefrontData.jsx';
@@ -19,15 +19,9 @@ const categoryCards = [
 
 export default function HomePage() {
     const t = useI18n();
-    const { settings, categories } = useStorefrontData();
+    const { categories } = useStorefrontData();
     const [featured, setFeatured] = useState([]);
     const [loading, setLoading] = useState(true);
-    const images = [
-        settings.carousel_images?.[0] || 'https://images.unsplash.com/photo-1738724149254-bf9ef3d0ea45?auto=format&fit=crop&w=1800&q=85',
-        settings.carousel_images?.[1] || '/images/carousele-pic-2.avif',
-        settings.carousel_images?.[2] || 'https://images.unsplash.com/photo-1664289262417-93f2d037adff?auto=format&fit=crop&w=1800&q=85',
-    ];
-
     const tiles = navCategoryRoots(categories);
 
     useEffect(() => {
@@ -51,12 +45,6 @@ export default function HomePage() {
         return () => { cancelled = true; };
     }, []);
 
-    const slides = [
-        { title: t('home.hero1Title'), text: t('home.hero1Text') },
-        { title: t('home.hero2Title'), text: t('home.hero2Text') },
-        { title: t('home.hero3Title'), text: t('home.hero3Text') },
-    ];
-
     return (
         <>
             <section className="container-shell pt-6 sm:pt-8">
@@ -72,8 +60,6 @@ export default function HomePage() {
                     />
                 </Link>
             </section>
-
-            <Hero slides={slides} images={images} t={t} />
 
             <section className="container-shell section-space">
                 <div className="mb-8 flex items-end justify-between gap-4">
@@ -146,58 +132,5 @@ export default function HomePage() {
                 </div>
             </section>
         </>
-    );
-}
-
-function Hero({ slides, images, t }) {
-    const [slide, setSlide] = useState(0);
-    const touch = useRef(0);
-
-    useEffect(() => {
-        const timer = setInterval(() => setSlide((s) => (s + 1) % slides.length), 6000);
-        return () => clearInterval(timer);
-    }, [slide, slides.length]);
-
-    function move(direction) {
-        setSlide((slide + direction + slides.length) % slides.length);
-    }
-
-    return (
-        <section className="container-shell pt-5 sm:pt-7">
-            <div
-                onTouchStart={(e) => { touch.current = e.touches[0].clientX; }}
-                onTouchEnd={(e) => {
-                    const delta = e.changedTouches[0].clientX - touch.current;
-                    if (Math.abs(delta) > 45) move(delta > 0 ? -1 : 1);
-                }}
-                className="relative min-h-[31rem] overflow-hidden rounded-2xl bg-navy sm:min-h-[34rem]"
-            >
-                {images.map((image, index) => image ? (
-                    <img key={index} src={image} alt="" className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ${index === slide ? 'opacity-45' : 'opacity-0'}`} />
-                ) : null)}
-                <div className="absolute inset-0 bg-gradient-to-r from-navy via-navy/75 to-navy/10" />
-                <div className="relative z-10 flex min-h-[31rem] max-w-3xl flex-col justify-center px-6 py-16 text-white sm:min-h-[34rem] sm:px-12 lg:px-20">
-                    <div className="mb-5 flex items-center gap-3 text-xs font-bold uppercase tracking-[0.16em] text-white/70">
-                        <span className="h-px w-8 bg-accent" />
-                        {t('home.hero_eyebrow')}
-                    </div>
-                    <h1 className="max-w-2xl text-4xl font-black leading-tight sm:text-5xl lg:text-6xl">{slides[slide].title}</h1>
-                    <p className="mt-6 max-w-xl text-base leading-7 text-white/75 sm:text-lg">{slides[slide].text}</p>
-                    <div className="mt-8 flex flex-wrap gap-3">
-                        <Link to="/products" className="inline-flex min-h-12 items-center gap-2 rounded-lg bg-accent px-6 py-3 text-sm font-bold hover:bg-accent-dark">{t('home.explore')}<ArrowRight size={17} /></Link>
-                        <Link to="/contact" className="inline-flex min-h-12 items-center rounded-lg border border-white/30 bg-white/10 px-6 py-3 text-sm font-bold backdrop-blur hover:bg-white/20">{t('home.consultation')}</Link>
-                    </div>
-                </div>
-                <div className="absolute bottom-6 right-6 z-20 flex gap-2">
-                    <button type="button" aria-label={t('home.prev')} onClick={() => move(-1)} className="grid size-11 place-items-center rounded-lg border border-white/20 bg-white/10 text-white backdrop-blur hover:bg-white/20"><ChevronLeft size={20} /></button>
-                    <button type="button" aria-label={t('home.next')} onClick={() => move(1)} className="grid size-11 place-items-center rounded-lg border border-white/20 bg-white/10 text-white backdrop-blur hover:bg-white/20"><ChevronRight size={20} /></button>
-                </div>
-                <div className="absolute bottom-8 left-6 z-20 flex gap-2 sm:left-12 lg:left-20">
-                    {slides.map((_, index) => (
-                        <button key={index} type="button" aria-label={`${index + 1}`} onClick={() => setSlide(index)} className={`h-1.5 rounded-full transition-all ${index === slide ? 'w-8 bg-accent' : 'w-4 bg-white/40'}`} />
-                    ))}
-                </div>
-            </div>
-        </section>
     );
 }

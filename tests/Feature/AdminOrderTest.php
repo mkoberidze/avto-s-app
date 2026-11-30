@@ -252,6 +252,7 @@ class AdminOrderTest extends TestCase
         $res = $this->getJson('/api/admin/orders/'.$order->id)->assertOk();
         $this->assertTrue($res->json('items.0.product_exists'));
         $this->assertEquals(200, $res->json('items.0.line_total'));
+        $this->assertNull($res->json('items.0.promo_discount'));
         $this->assertFalse($res->json('items.1.product_exists'));
         $this->assertEquals(200, $res->json('total'));
     }

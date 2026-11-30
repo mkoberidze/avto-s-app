@@ -20,25 +20,7 @@ function catalogGet(url, params = {}) {
 }
 
 export function getSettings() {
-    return axios.get('/api/settings').then((res) => {
-        const data = res.data || {};
-        let images = data.carousel_images;
-        if (typeof images === 'string') {
-            try {
-                images = JSON.parse(images);
-            } catch {
-                images = [];
-            }
-        }
-        if (!Array.isArray(images)) {
-            images = [];
-        }
-        return {
-            ...data,
-            logo_url: data.logo_url || '',
-            carousel_images: images.filter(Boolean).slice(0, 3),
-        };
-    });
+    return axios.get('/api/settings').then((res) => ({ ...res.data, logo_url: res.data?.logo_url || '' }));
 }
 
 export function getCategories() {

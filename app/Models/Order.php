@@ -15,6 +15,7 @@ class Order extends Model
     {
         return [
             'total' => 'decimal:2',
+            'promo_discount' => 'decimal:2',
         ];
     }
 

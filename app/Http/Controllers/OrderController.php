@@ -5,8 +5,10 @@ namespace App\Http\Controllers;
 use App\Http\Controllers\Concerns\ServesOrderAttachments;
 use App\Models\Order;
 use App\Models\Product;
-use App\Support\UbillSms;
 use App\Support\BrandPromotions;
+use App\Support\PromoCodes;
+use App\Support\PromoDiscountAllocator;
+use App\Support\UbillSms;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -64,6 +66,9 @@ class OrderController extends Controller
             'address' => ['required', 'string', 'max:500'],
             'comment' => ['nullable', 'string', 'max:2000'],
             'client_token' => ['nullable', 'string', 'max:64'],
+            'promo_code' => ['nullable', 'string', 'max:32'],
+            'promo_visit_key' => ['nullable', 'string', 'size:64', 'regex:/^[a-f0-9]+$/i'],
+            'expected_total' => ['required', 'numeric', 'min:0', 'decimal:0,2'],
             'attachment' => ['sometimes', 'file', 'max:20480'],
             'items' => ['required', 'array', 'min:1', 'max:50'],
             'items.*.product_id' => ['required'],
@@ -102,7 +107,7 @@ class OrderController extends Controller
 
         $unavailable = [];
         $snapshots = [];
-        $total = 0.0;
+        $subtotalCents = 0;
         $promotions = BrandPromotions::activeMap();
 
         foreach ($merged as $productId => $quantity) {
@@ -122,15 +127,17 @@ class OrderController extends Controller
 
                 continue;
             }
-            $price = number_format(BrandPromotions::pricing($product, $promotions)['price'], 2, '.', '');
+            $unitPriceCents = (int) round(BrandPromotions::pricing($product, $promotions)['price'] * 100);
+            $lineTotalCents = $unitPriceCents * $quantity;
             $snapshots[] = [
                 'product_id' => $product->id,
                 'product_code' => $product->product_code,
                 'name_snapshot' => $product->name_ka,
-                'price_snapshot' => $price,
+                'price_snapshot' => number_format($unitPriceCents / 100, 2, '.', ''),
                 'quantity' => $quantity,
+                'line_total_cents' => $lineTotalCents,
             ];
-            $total += (float) $price * $quantity;
+            $subtotalCents += $lineTotalCents;
         }
 
         if ($unavailable !== []) {
@@ -140,10 +147,55 @@ class OrderController extends Controller
             ], 422);
         }
 
+        $promoCodeValue = trim((string) ($data['promo_code'] ?? ''));
+        $promoCode = $promoCodeValue === '' ? null : PromoCodes::active($promoCodeValue);
+        if ($promoCodeValue !== '' && ! $promoCode) {
+            return $this->changedTotalResponse($data, $snapshots, $subtotalCents, 0, true);
+        }
+
+        $promoDiscountCents = $promoCode
+            ? intdiv($subtotalCents * $promoCode->discount_percent + 50, 100)
+            : 0;
+        $totalCents = max(0, $subtotalCents - $promoDiscountCents);
+        $expectedTotalCents = (int) round((float) $data['expected_total'] * 100);
+
+        if ($expectedTotalCents !== $totalCents) {
+            return $this->changedTotalResponse($data, $snapshots, $subtotalCents, $promoDiscountCents, false);
+        }
+
+        $lineTotals = array_column($snapshots, 'line_total_cents');
+        $lineDiscounts = PromoDiscountAllocator::allocate(
+            $lineTotals,
+            $promoCode?->discount_percent ?? 0
+        );
+        foreach ($snapshots as $index => &$snapshot) {
+            $snapshot['promo_discount'] = number_format($lineDiscounts[$index] / 100, 2, '.', '');
+            $snapshot['final_total'] = number_format(
+                ($snapshot['line_total_cents'] - $lineDiscounts[$index]) / 100,
+                2,
+                '.',
+                ''
+            );
+            unset($snapshot['line_total_cents']);
+        }
+        unset($snapshot);
+
+        $promoVisitId = null;
+        if ($promoCode && ! empty($data['promo_visit_key'])) {
+            $promoVisitId = DB::table('promo_code_visits')
+                ->where('promo_code_id', $promoCode->id)
+                ->where('visitor_key_hash', hash('sha256', strtolower($data['promo_visit_key'])))
+                ->value('id');
+        }
+
         $customerName = trim($data['customer_name']);
 
         try {
-            $order = DB::transaction(function () use ($request, $user, $data, $token, $snapshots, $total, $customerName) {
+            $order = DB::transaction(function () use ($request, $user, $data, $token, $snapshots, $totalCents, $promoCode, $promoVisitId, $promoDiscountCents, $customerName) {
+                if ($promoCode && ! PromoCodes::active($promoCode->code)) {
+                    return null;
+                }
+
                 $order = Order::query()->create([
                     'user_id' => $user->id,
                     'status' => 'new',
@@ -154,7 +206,10 @@ class OrderController extends Controller
                     'attachment_url' => null,
                     'attachment_path' => null,
                     'attachment_name' => null,
-                    'total' => number_format($total, 2, '.', ''),
+                    'total' => number_format($totalCents / 100, 2, '.', ''),
+                    'promo_code' => $promoCode?->code,
+                    'promo_visit_id' => $promoVisitId,
+                    'promo_discount' => number_format($promoDiscountCents / 100, 2, '.', ''),
                     'client_token' => $token,
                 ]);
 
@@ -193,6 +248,10 @@ class OrderController extends Controller
             throw $e;
         }
 
+        if (! $order) {
+            return $this->changedTotalResponse($data, $snapshots, $subtotalCents, 0, true);
+        }
+
         try {
             $sms->notifyAdmins("ახალი შეკვეთა {$order->number}. ჯამი: {$order->total} ₾. ტელ: {$order->phone}");
         } catch (\Throwable $e) {
@@ -200,6 +259,28 @@ class OrderController extends Controller
         }
 
         return response()->json($this->listPayload($order), 201);
+    }
+
+    private function changedTotalResponse(
+        array $data,
+        array $snapshots,
+        int $subtotalCents,
+        int $promoDiscountCents,
+        bool $promoCodeInvalid,
+    ) {
+        return response()->json([
+            'message' => 'order_total_changed',
+            'reason' => $promoCodeInvalid ? 'promo_code_invalid' : 'prices_changed',
+            'expected_total' => round((float) $data['expected_total'], 2),
+            'current_subtotal' => round($subtotalCents / 100, 2),
+            'current_promo_discount' => round($promoDiscountCents / 100, 2),
+            'current_total' => round(max(0, $subtotalCents - $promoDiscountCents) / 100, 2),
+            'items' => array_map(fn (array $item) => [
+                'product_id' => (string) $item['product_id'],
+                'unit_price' => (float) $item['price_snapshot'],
+                'quantity' => $item['quantity'],
+            ], $snapshots),
+        ], 409);
     }
 
     private function attachmentError($file): ?string
@@ -236,6 +317,8 @@ class OrderController extends Controller
             'number' => $order->number,
             'status' => $order->status,
             'total' => Order::money($order->total),
+            'promo_code' => $order->promo_code,
+            'promo_discount' => Order::money($order->promo_discount),
             'item_count' => (int) ($order->items_count ?? $order->items()->count()),
             'created_at' => $order->created_at?->toISOString(),
         ];

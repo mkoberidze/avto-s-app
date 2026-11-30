@@ -68,13 +68,6 @@ export function updateAdminMessage(id, payload) {
     return axios.patch(`/api/admin/messages/${id}`, payload).then((res) => res.data);
 }
 
-export function uploadCarousel(file, index) {
-    const data = new FormData();
-    data.append('carousel_image', file);
-    data.append('index', index);
-    return axios.post('/api/admin/settings/upload-carousel', data).then((res) => res.data);
-}
-
 export function getAdminPromotions() {
     return axios.get('/api/admin/promotions').then((res) => res.data);
 }
@@ -85,4 +78,16 @@ export function saveAdminPromotion(payload) {
 
 export function endAdminPromotion(id) {
     return axios.patch(`/api/admin/promotions/${id}/end`).then((res) => res.data);
+}
+
+export function getAdminPromoCodes() {
+    return axios.get('/api/admin/promo-codes').then((res) => res.data);
+}
+
+export function saveAdminPromoCode(payload) {
+    return axios.post('/api/admin/promo-codes', payload).then((res) => res.data);
+}
+
+export function endAdminPromoCode(id) {
+    return axios.patch(`/api/admin/promo-codes/${id}/end`).then((res) => res.data);
 }

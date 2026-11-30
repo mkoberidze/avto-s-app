@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { getAdminSettings, saveAdminSettings, uploadCarousel, uploadFavicon, uploadLogo } from '../../api/admin.js';
+import { getAdminSettings, saveAdminSettings, uploadFavicon, uploadLogo } from '../../api/admin.js';
 import { useI18n } from '../../contexts/i18n.js';
 import { Button } from '../storefront/ui.jsx';
 
@@ -11,7 +11,6 @@ const empty = {
     delivery_note: '',
     logo_url: '',
     favicon_url: '',
-    carousel_images: ['', '', ''],
 };
 
 export default function SettingsSection() {
@@ -25,7 +24,6 @@ export default function SettingsSection() {
     const [uploading, setUploading] = useState({});
 
     function apply(data) {
-        const images = Array.isArray(data.carousel_images) ? data.carousel_images : [];
         const next = {
             store_name: data.store_name || '',
             contact_email: data.contact_email || '',
@@ -34,7 +32,6 @@ export default function SettingsSection() {
             delivery_note: data.delivery_note || '',
             logo_url: data.logo_url || '',
             favicon_url: data.favicon_url || '',
-            carousel_images: [images[0] || '', images[1] || '', images[2] || ''],
         };
         setForm(next);
         setInitial(next);
@@ -65,9 +62,9 @@ export default function SettingsSection() {
         setForm((current) => ({ ...current, [key]: value }));
     }
 
-    async function onUpload(kind, file, index) {
+    async function onUpload(kind, file) {
         if (!file) return;
-        const key = kind + (index ?? '');
+        const key = kind;
         setUploading((u) => ({ ...u, [key]: true }));
         try {
             if (kind === 'logo') {
@@ -78,13 +75,6 @@ export default function SettingsSection() {
                 const res = await uploadFavicon(file);
                 setField('favicon_url', res.favicon_url);
                 setInitial((cur) => ({ ...cur, favicon_url: res.favicon_url }));
-            } else {
-                const res = await uploadCarousel(file, index);
-                const images = [form.carousel_images[0], form.carousel_images[1], form.carousel_images[2]];
-                (res.carousel_images || []).forEach((url, i) => { images[i] = url || images[i]; });
-                images[index] = res.carousel_images?.[index] || images[index];
-                setForm((current) => ({ ...current, carousel_images: images }));
-                setInitial((current) => ({ ...current, carousel_images: images }));
             }
         } catch {
             setToast(t('admin.failed'));
@@ -105,7 +95,6 @@ export default function SettingsSection() {
                 delivery_note: form.delivery_note,
                 logo_url: form.logo_url,
                 favicon_url: form.favicon_url,
-                carousel_images: form.carousel_images,
             });
             apply(saved);
             setDone(true);
@@ -142,14 +131,6 @@ export default function SettingsSection() {
 
                 <ImageSlot label={t('admin.logo')} url={form.logo_url} uploading={uploading.logo} onFile={(file) => onUpload('logo', file)} onRemove={() => setField('logo_url', '')} t={t} />
                 <ImageSlot label={t('admin.favicon')} url={form.favicon_url} uploading={uploading.favicon} onFile={(file) => onUpload('favicon', file)} onRemove={() => setField('favicon_url', '')} t={t} />
-                <div>
-                    <p className="form-label mb-3">{t('admin.carousel')}</p>
-                    <div className="grid gap-4 sm:grid-cols-3">
-                        {form.carousel_images.map((url, index) => (
-                            <ImageSlot key={index} label={`${index + 1}`} url={url} uploading={uploading[`carousel${index}`]} onFile={(file) => onUpload('carousel', file, index)} onRemove={() => setField('carousel_images', form.carousel_images.map((item, i) => (i === index ? '' : item)))} t={t} />
-                        ))}
-                    </div>
-                </div>
                 <div className="flex items-center gap-4">
                     <Button>{t('admin.save')}</Button>
                     {done ? <span className="text-sm font-bold text-emerald-700">{t('admin.settings_saved')}</span> : null}

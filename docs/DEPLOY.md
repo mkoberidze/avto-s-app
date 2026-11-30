@@ -16,6 +16,16 @@ Secrets the workflow expects (never commit them): `FTP_HOST`, `FTP_USER`, `FTP_P
 
 If you deploy by hand instead of the workflow, still run `npm run build` locally and upload `public/build/` with the public files.
 
+## Applying migrations after a release
+
+The FTP deployment workflow uploads migration files but does not execute them. After deploying a release that adds or changes database tables, run the migration command from the production Laravel root (the `laravel/` directory):
+
+```bash
+php artisan migrate --force
+```
+
+For the promo-code release, this creates `promo_codes` and adds `promo_code` / `promo_discount` to `orders`. Confirm the production `.env` has the intended `DB_CONNECTION` before migrating. The reported missing-table error identifies the active connection as SQLite; production is normally configured for MySQL in this project, so verify this is intentional and that the app and migration command use the same database.
+
 ## First-time host setup
 
 Confirm on the host: PHP **8.2+**, extensions `pdo_mysql`, `mbstring`, `openssl`, `curl`, `dom`, `fileinfo`, `json`, `ctype`, `xml`, and that the domain’s document root points at **`…/public`** (or the uploaded `public_html` that already is that document root).

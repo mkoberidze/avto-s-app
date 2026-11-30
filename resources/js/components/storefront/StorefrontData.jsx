@@ -4,7 +4,7 @@ import { getCategories, getSettings } from '../../api/catalog.js';
 const StorefrontDataContext = createContext(null);
 
 export function StorefrontDataProvider({ children }) {
-    const [settings, setSettings] = useState({ logo_url: '', carousel_images: [] });
+    const [settings, setSettings] = useState({ logo_url: '' });
     const [categories, setCategories] = useState([]);
 
     useEffect(() => {

@@ -178,6 +178,7 @@ export default function OrderDetailSection() {
                                         <th className="px-5 py-3 font-semibold">{t('admin.product_name')}</th>
                                         <th className="px-5 py-3 font-semibold">{t('catalog.price')}</th>
                                         <th className="px-5 py-3 font-semibold">{t('admin.qty')}</th>
+                                        <th className="px-5 py-3 font-semibold">{t('admin.promo_discount')}</th>
                                         <th className="px-5 py-3 font-semibold">{t('admin.line_total')}</th>
                                     </tr>
                                 </thead>
@@ -197,13 +198,21 @@ export default function OrderDetailSection() {
                                             </td>
                                             <td className="whitespace-nowrap px-5 py-3">{formatPrice(item.price)}</td>
                                             <td className="px-5 py-3">{item.quantity}</td>
+                                            <td className="whitespace-nowrap px-5 py-3 text-emerald-700">
+                                                {item.promo_discount == null ? '—' : `−${formatPrice(item.promo_discount)}`}
+                                            </td>
                                             <td className="whitespace-nowrap px-5 py-3 font-bold">{formatPrice(item.line_total)}</td>
                                         </tr>
                                     ))}
                                 </tbody>
                             </table>
                         </div>
-                        <div className="flex justify-end border-t border-line px-5 py-4">
+                        <div className="flex flex-col items-end gap-2 border-t border-line px-5 py-4">
+                            {order.promo_code && Number(order.promo_discount) > 0 ? (
+                                <p className="text-sm font-semibold text-emerald-700">
+                                    {t('cart.promo_discount')} ({order.promo_code}): −{formatPrice(order.promo_discount)}
+                                </p>
+                            ) : null}
                             <strong>{t('cart.total')}: {formatPrice(order.total)}</strong>
                         </div>
                     </section>

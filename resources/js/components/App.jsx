@@ -13,6 +13,7 @@ import AccountPage from './storefront/pages/AccountPage.jsx';
 import AboutStorePage from './storefront/pages/AboutStorePage.jsx';
 import ContactPage from './storefront/pages/ContactPage.jsx';
 import NotFoundPage from './storefront/pages/NotFoundPage.jsx';
+import PromoCodeLanding from './storefront/pages/PromoCodeLanding.jsx';
 import AdminLayout from './admin/AdminLayout.jsx';
 import AdminPage from './admin/AdminPage.jsx';
 import OrderDetailSection from './admin/OrderDetailSection.jsx';
@@ -43,6 +44,7 @@ const router = createBrowserRouter([
             { path: '/account', element: <AccountPage /> },
             { path: '/about', element: <AboutStorePage /> },
             { path: '/contact', element: <ContactPage /> },
+            { path: '/:promoCode', element: <PromoCodeLanding /> },
             { path: '*', element: <NotFoundPage /> },
         ],
     },

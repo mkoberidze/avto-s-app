@@ -2,9 +2,10 @@
 
 namespace Tests\Feature;
 
-use App\Models\Order;
 use App\Models\BrandPromotion;
+use App\Models\Order;
 use App\Models\Product;
+use App\Models\PromoCode;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -63,6 +64,7 @@ class OrderTest extends TestCase
         $res = $this->postJson('/api/orders', [
             'customer_name' => 'Nika',
             'address' => 'Tbilisi',
+            'expected_total' => '200.00',
             'items' => [
                 ['product_id' => 101, 'quantity' => 2, 'price' => 1, 'name' => 'hack'],
             ],
@@ -93,11 +95,201 @@ class OrderTest extends TestCase
         $response = $this->postJson('/api/orders', [
             'customer_name' => 'Nika',
             'address' => 'Tbilisi',
+            'expected_total' => '153.00',
             'items' => [['product_id' => 108, 'quantity' => 2]],
         ])->assertCreated();
 
         $this->assertEquals(153, $response->json('total'));
         $this->assertSame('76.50', (string) Order::query()->first()->items()->first()->price_snapshot);
+    }
+
+    public function test_order_applies_active_promo_code_server_side(): void
+    {
+        $this->syncFeed();
+        $startsAt = now();
+        PromoCode::query()->create([
+            'code' => 'SAECHVO10',
+            'discount_percent' => 10,
+            'duration_days' => 8,
+            'starts_at' => $startsAt,
+            'ends_at' => $startsAt->copy()->addDays(8),
+            'is_active' => true,
+        ]);
+        Sanctum::actingAs($this->user());
+
+        $response = $this->postJson('/api/orders', [
+            'customer_name' => 'Nika',
+            'address' => 'Tbilisi',
+            'promo_code' => 'saechvo10',
+            'expected_total' => '180.00',
+            'items' => [['product_id' => 101, 'quantity' => 2, 'price' => 1]],
+        ])->assertCreated();
+
+        $order = Order::query()->first();
+        $this->assertEquals(180, $response->json('total'));
+        $this->assertSame('SAECHVO10', $response->json('promo_code'));
+        $this->assertEquals(20, $response->json('promo_discount'));
+        $this->assertSame('SAECHVO10', $order->promo_code);
+        $this->assertSame('20.00', (string) $order->promo_discount);
+        $this->assertSame('100.00', (string) $order->items()->first()->price_snapshot);
+        $this->assertSame('20.00', (string) $order->items()->first()->promo_discount);
+        $this->assertSame('180.00', (string) $order->items()->first()->final_total);
+
+        Sanctum::actingAs($this->admin());
+        $this->getJson('/api/admin/orders/'.$order->id)
+            ->assertOk()
+            ->assertJsonPath('promo_code', 'SAECHVO10')
+            ->assertJsonPath('promo_discount', 20);
+    }
+
+    public function test_promo_discount_is_allocated_across_lines_and_quantities(): void
+    {
+        $this->syncFeed();
+        $startsAt = now();
+        PromoCode::query()->create([
+            'code' => 'MULTI10',
+            'discount_percent' => 10,
+            'duration_days' => 8,
+            'starts_at' => $startsAt,
+            'ends_at' => $startsAt->copy()->addDays(8),
+            'is_active' => true,
+        ]);
+        Sanctum::actingAs($this->user());
+
+        $response = $this->postJson('/api/orders', [
+            'customer_name' => 'Nika',
+            'address' => 'Tbilisi',
+            'promo_code' => 'MULTI10',
+            'expected_total' => '315.00',
+            'items' => [
+                ['product_id' => 101, 'quantity' => 2],
+                ['product_id' => 102, 'quantity' => 1],
+            ],
+        ])->assertCreated();
+
+        $items = Order::query()->first()->items()->orderBy('id')->get();
+        $this->assertEquals(315, $response->json('total'));
+        $this->assertSame(['20.00', '15.00'], $items->pluck('promo_discount')->map(fn ($amount) => (string) $amount)->all());
+        $this->assertSame(['180.00', '135.00'], $items->pluck('final_total')->map(fn ($amount) => (string) $amount)->all());
+        $this->assertEquals(35, $items->sum('promo_discount'));
+    }
+
+    public function test_fractional_tetri_discount_rounds_once_to_order_cents(): void
+    {
+        $this->syncFeed();
+        Product::query()->whereKey(101)->update(['price' => '0.05']);
+        $startsAt = now();
+        PromoCode::query()->create([
+            'code' => 'TETRI10',
+            'discount_percent' => 10,
+            'duration_days' => 8,
+            'starts_at' => $startsAt,
+            'ends_at' => $startsAt->copy()->addDays(8),
+            'is_active' => true,
+        ]);
+        Sanctum::actingAs($this->user());
+
+        $response = $this->postJson('/api/orders', [
+            'customer_name' => 'Nika',
+            'address' => 'Tbilisi',
+            'promo_code' => 'TETRI10',
+            'expected_total' => '0.13',
+            'items' => [['product_id' => 101, 'quantity' => 3]],
+        ])->assertCreated();
+
+        $item = Order::query()->first()->items()->first();
+        $this->assertSame('0.02', (string) $item->promo_discount);
+        $this->assertSame('0.13', (string) $item->final_total);
+        $this->assertEquals(0.13, $response->json('total'));
+    }
+
+    public function test_changed_server_total_requires_customer_review_before_order_is_saved(): void
+    {
+        $this->syncFeed();
+        Sanctum::actingAs($this->user());
+
+        $this->postJson('/api/orders', [
+            'customer_name' => 'Nika',
+            'address' => 'Tbilisi',
+            'expected_total' => '90.00',
+            'items' => [['product_id' => 101, 'quantity' => 1]],
+        ])->assertStatus(409)
+            ->assertJsonPath('message', 'order_total_changed')
+            ->assertJsonPath('current_total', 100);
+
+        $this->assertSame(0, Order::query()->count());
+    }
+
+    public function test_link_visit_is_deduplicated_and_attributed_to_completed_order(): void
+    {
+        $this->syncFeed();
+        $startsAt = now();
+        $promo = PromoCode::query()->create([
+            'code' => 'LINK10',
+            'discount_percent' => 10,
+            'duration_days' => 8,
+            'starts_at' => $startsAt,
+            'ends_at' => $startsAt->copy()->addDays(8),
+            'is_active' => true,
+        ]);
+        Sanctum::actingAs($this->user());
+        $visitorKey = str_repeat('a', 64);
+
+        $this->postJson('/api/promo-codes/LINK10/visit', ['visitor_key' => $visitorKey])->assertOk();
+        $this->postJson('/api/promo-codes/link10/visit', ['visitor_key' => $visitorKey])->assertOk();
+        $this->assertSame(1, \Illuminate\Support\Facades\DB::table('promo_code_visits')->count());
+
+        $order = $this->postJson('/api/orders', [
+            'customer_name' => 'Nika',
+            'address' => 'Tbilisi',
+            'promo_code' => 'LINK10',
+            'promo_visit_key' => $visitorKey,
+            'expected_total' => '90.00',
+            'items' => [['product_id' => 101, 'quantity' => 1]],
+        ])->assertCreated();
+        $orderModel = Order::query()->findOrFail($order->json('id'));
+        $this->assertNotNull($orderModel->promo_visit_id);
+
+        $admin = $this->admin();
+        Sanctum::actingAs($admin);
+        $this->patchJson('/api/admin/orders/'.$orderModel->id, ['status' => 'completed'])->assertOk();
+        $stats = $this->getJson('/api/admin/promo-codes')->assertOk()
+            ->json('promo_codes.0.statistics');
+
+        $this->assertSame(1, $stats['link_visits']);
+        $this->assertSame(1, $stats['orders_placed']);
+        $this->assertSame(1, $stats['orders_completed']);
+        $this->assertEquals(100, $stats['revenue_before_discount']);
+        $this->assertEquals(10, $stats['promo_discounts_given']);
+        $this->assertEquals(90, $stats['net_revenue']);
+        $this->assertSame(1, $stats['link_conversions']);
+        $this->assertEquals(100, $stats['link_conversion_rate']);
+    }
+
+    public function test_expired_promo_code_cannot_be_applied_to_an_order(): void
+    {
+        $this->syncFeed();
+        PromoCode::query()->create([
+            'code' => 'EXPIRED10',
+            'discount_percent' => 10,
+            'duration_days' => 1,
+            'starts_at' => now()->subDays(2),
+            'ends_at' => now()->subDay(),
+            'is_active' => true,
+        ]);
+        Sanctum::actingAs($this->user());
+
+        $this->postJson('/api/orders', [
+            'customer_name' => 'Nika',
+            'address' => 'Tbilisi',
+            'promo_code' => 'EXPIRED10',
+            'expected_total' => '90.00',
+            'items' => [['product_id' => 101, 'quantity' => 1]],
+        ])->assertStatus(409)->assertJsonPath('message', 'order_total_changed')
+            ->assertJsonPath('reason', 'promo_code_invalid')
+            ->assertJsonPath('current_total', 100);
+
+        $this->assertSame(0, Order::query()->count());
     }
 
     public function test_unavailable_products_rejected_and_nothing_saved(): void
@@ -111,6 +303,7 @@ class OrderTest extends TestCase
         $res = $this->postJson('/api/orders', [
             'customer_name' => 'Nika',
             'address' => 'Tbilisi',
+            'expected_total' => '0.00',
             'items' => [
                 ['product_id' => 101, 'quantity' => 1],
                 ['product_id' => 102, 'quantity' => 1],
@@ -137,6 +330,7 @@ class OrderTest extends TestCase
         $res = $this->postJson('/api/orders', [
             'customer_name' => 'Nika',
             'address' => 'Tbilisi',
+            'expected_total' => '0.00',
             'items' => [
                 ['product_id' => 101, 'quantity' => 1],
             ],
@@ -155,6 +349,7 @@ class OrderTest extends TestCase
         $res = $this->postJson('/api/orders', [
             'customer_name' => 'Nika',
             'address' => 'Tbilisi',
+            'expected_total' => '500.00',
             'items' => [
                 ['product_id' => 101, 'quantity' => 2],
                 ['product_id' => 101, 'quantity' => 3],
@@ -177,6 +372,7 @@ class OrderTest extends TestCase
             'customer_name' => 'Nika Beridze',
             'phone' => '+995000000000',
             'address' => 'Tbilisi 1',
+            'expected_total' => '100.00',
             'items' => [['product_id' => 101, 'quantity' => 1]],
         ])->assertCreated();
 
@@ -194,6 +390,7 @@ class OrderTest extends TestCase
             'customer_name' => 'Nika',
             'address' => 'Tbilisi',
             'client_token' => str_repeat('a', 32),
+            'expected_total' => '100.00',
             'items' => [['product_id' => 101, 'quantity' => 1]],
         ];
 
@@ -215,6 +412,7 @@ class OrderTest extends TestCase
         $id = $this->postJson('/api/orders', [
             'customer_name' => 'Nika',
             'address' => 'Tbilisi',
+            'expected_total' => '100.00',
             'items' => [['product_id' => 101, 'quantity' => 1]],
         ])->assertCreated()->json('id');
 
@@ -257,6 +455,7 @@ class OrderTest extends TestCase
             'address' => 'Tbilisi',
             'comment' => 'please call',
             'language' => 'ka',
+            'expected_total' => '100.00',
             'items' => [['product_id' => 101, 'quantity' => 1]],
             'attachment' => UploadedFile::fake()->create('plan.pdf', 100, 'application/pdf'),
         ], ['Accept' => 'application/json'])->assertCreated();
@@ -288,6 +487,7 @@ class OrderTest extends TestCase
         $id = $this->post('/api/orders', [
             'customer_name' => 'Nika',
             'address' => 'Tbilisi',
+            'expected_total' => '100.00',
             'items' => [['product_id' => 101, 'quantity' => 1]],
             'attachment' => UploadedFile::fake()->create('plan.pdf', 100, 'application/pdf'),
         ], ['Accept' => 'application/json'])->assertCreated()->json('id');
@@ -341,6 +541,7 @@ class OrderTest extends TestCase
         $this->postJson('/api/orders', [
             'customer_name' => 'Nika',
             'address' => 'Tbilisi',
+            'expected_total' => '100.00',
             'items' => [['product_id' => 101, 'quantity' => 1]],
         ])->assertCreated();
 
@@ -363,5 +564,13 @@ class OrderTest extends TestCase
         $user->assignRole('user');
 
         return $user;
+    }
+
+    private function admin(): User
+    {
+        $admin = User::factory()->create(['phone' => '+995555000003']);
+        $admin->assignRole('admin');
+
+        return $admin;
     }
 }

@@ -184,6 +184,8 @@ class AdminOrderController extends Controller
             'phone' => $order->phone,
             'address' => $order->address,
             'total' => Order::money($order->total),
+            'promo_code' => $order->promo_code,
+            'promo_discount' => Order::money($order->promo_discount),
             'item_count' => (int) ($order->items_count ?? $order->items()->count()),
             'created_at' => $order->created_at?->toISOString(),
         ];
@@ -215,7 +217,12 @@ class AdminOrderController extends Controller
                     'name' => $item->name_snapshot,
                     'price' => $price,
                     'quantity' => $qty,
-                    'line_total' => Order::money($price * $qty),
+                    'promo_discount' => $item->promo_discount === null
+                        ? null
+                        : Order::money($item->promo_discount),
+                    'line_total' => $item->final_total === null
+                        ? Order::money($price * $qty)
+                        : Order::money($item->final_total),
                     'product_exists' => $item->product_id !== null && $existing->has($item->product_id),
                 ];
             })->values(),

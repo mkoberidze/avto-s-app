@@ -14,6 +14,7 @@ use App\Http\Controllers\AdminOrderController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\AdminMessageController;
 use App\Http\Controllers\AdminPromotionController;
+use App\Http\Controllers\PromoCodeController;
 
 Route::prefix('auth')->group(function () {
     Route::post('/otp/request', [AuthController::class, 'requestOtp']);
@@ -22,6 +23,10 @@ Route::prefix('auth')->group(function () {
 });
 
 Route::post('contact', [ContactController::class, 'store']);
+Route::get('promo-codes/{code}', [PromoCodeController::class, 'show'])
+    ->middleware('throttle:120,1');
+Route::post('promo-codes/{code}/visit', [PromoCodeController::class, 'visit'])
+    ->middleware('throttle:120,1');
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('user', [AuthController::class, 'getUser']);
@@ -50,7 +55,6 @@ Route::middleware(['auth:sanctum', 'role:admin'])->prefix('admin')->group(functi
     Route::post('/catalog/sync', AdminCatalogSyncController::class)->middleware('throttle:1,5');
     Route::post('/settings/upload-logo', [SettingsController::class, 'uploadLogo']);
     Route::post('/settings/upload-favicon', [SettingsController::class, 'uploadFavicon']);
-    Route::post('/settings/upload-carousel', [SettingsController::class, 'uploadCarouselImage']);
     Route::get('/settings', [SettingsController::class, 'index']);
     Route::post('/settings', [SettingsController::class, 'update']);
     Route::get('/products', [AdminProductController::class, 'index']);
@@ -68,4 +72,7 @@ Route::middleware(['auth:sanctum', 'role:admin'])->prefix('admin')->group(functi
     Route::get('/promotions', [AdminPromotionController::class, 'index']);
     Route::post('/promotions', [AdminPromotionController::class, 'store']);
     Route::patch('/promotions/{id}/end', [AdminPromotionController::class, 'end'])->whereNumber('id');
+    Route::get('/promo-codes', [PromoCodeController::class, 'index']);
+    Route::post('/promo-codes', [PromoCodeController::class, 'store']);
+    Route::patch('/promo-codes/{id}/end', [PromoCodeController::class, 'end'])->whereNumber('id');
 });

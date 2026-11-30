@@ -3,10 +3,10 @@ import { Check, Paperclip, Phone } from 'lucide-react';
 import { Link, Navigate } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../../../contexts/AuthContext.jsx';
-import { useCart } from '../../../contexts/CartContext.jsx';
+import { livePrice, useCart } from '../../../contexts/CartContext.jsx';
 import { useI18n } from '../../../contexts/i18n.js';
 import { loginRedirect } from '../../../lib/safePath.js';
-import { Button, Price } from '../ui.jsx';
+import { Button, Price, PromotionCountdown } from '../ui.jsx';
 
 const ALLOWED_EXT = ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'dwg'];
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -20,7 +20,7 @@ function clientToken() {
 export default function CheckoutPage() {
     const t = useI18n();
     const { isAuthenticated, loading, user } = useAuth();
-    const { items, total, removeItem, clear } = useCart();
+    const { items, promo, promoExpiresAt, promoActive, promoDiscount, promoNotice: promoStatusNotice, subtotal, total, removeItem, applyPromoCode, validatePromoCode, removePromoCode, refreshPrices, clear } = useCart();
     const tokenRef = useRef(clientToken());
     const [name, setName] = useState('');
     const [address, setAddress] = useState('');
@@ -28,12 +28,59 @@ export default function CheckoutPage() {
     const [file, setFile] = useState(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
+    const [requiresTotalConfirmation, setRequiresTotalConfirmation] = useState(false);
+    const [promoCode, setPromoCode] = useState('');
+    const [promoError, setPromoError] = useState('');
+    const [promoNotice, setPromoNotice] = useState('');
+    const [promoBusy, setPromoBusy] = useState(false);
     const [unavailable, setUnavailable] = useState([]);
+    const [reviewTotal, setReviewTotal] = useState(null);
     const [done, setDone] = useState(null);
 
     useEffect(() => {
         if (user?.name) setName(user.name);
     }, [user]);
+
+    useEffect(() => {
+        setPromoCode(promo?.code || '');
+    }, [promo]);
+
+    useEffect(() => {
+        validatePromoCode();
+    }, [validatePromoCode, promo?.code, promo?.applied_at]);
+
+    useEffect(() => {
+        if (promoStatusNotice !== 'expired') return;
+        setReviewTotal(total);
+        setRequiresTotalConfirmation(true);
+        setError(t('checkout.promo_expired_review'));
+    }, [promoStatusNotice, total, t]);
+
+    async function submitPromo(event) {
+        event.preventDefault();
+        setPromoBusy(true);
+        setPromoError('');
+        setPromoNotice('');
+        try {
+            const result = await applyPromoCode(promoCode);
+            setPromoCode(result.promo.code);
+            setPromoNotice(t(result.replaced ? 'cart.promo_replaced' : 'cart.promo_applied'));
+            setReviewTotal(null);
+            setRequiresTotalConfirmation(false);
+            setError('');
+        } catch (promoApplyError) {
+            setPromoError(promoApplyError?.response?.status === 404 ? t('cart.promo_invalid') : t('cart.promo_error'));
+        } finally {
+            setPromoBusy(false);
+        }
+    }
+
+    function removePromo() {
+        removePromoCode();
+        setPromoCode('');
+        setPromoNotice('');
+        setPromoError('');
+    }
 
     const unavailableIds = useMemo(
         () => new Set(unavailable.map((row) => String(row.product_id))),
@@ -83,8 +130,9 @@ export default function CheckoutPage() {
 
     async function submit(event) {
         event.preventDefault();
-        if (busy) return;
+        if (busy || requiresTotalConfirmation) return;
         setError('');
+        setReviewTotal(null);
         setUnavailable([]);
         if (!address.trim()) {
             setError(t('checkout.address_required'));
@@ -108,6 +156,11 @@ export default function CheckoutPage() {
             body.append('address', address.trim());
             if (comment.trim()) body.append('comment', comment.trim());
             body.append('client_token', tokenRef.current);
+            body.append('expected_total', total.toFixed(2));
+            if (promo && promoActive) {
+                body.append('promo_code', promo.code);
+                if (promo.link_visit_key) body.append('promo_visit_key', promo.link_visit_key);
+            }
             if (file) body.append('attachment', file);
             items.forEach((item, i) => {
                 body.append(`items[${i}][product_id]`, item.id);
@@ -122,6 +175,14 @@ export default function CheckoutPage() {
             if (err?.response?.status === 422 && err.response.data?.message === 'items_unavailable') {
                 setUnavailable(err.response.data.items || []);
                 setError(t('checkout.unavailable'));
+            } else if (err?.response?.status === 409 && err.response.data?.message === 'order_total_changed') {
+                if (err.response.data?.reason === 'promo_code_invalid') removePromoCode();
+                await refreshPrices();
+                setReviewTotal(Number(err.response.data?.current_total || 0));
+                setRequiresTotalConfirmation(true);
+                setError(err.response.data?.reason === 'promo_code_invalid'
+                    ? t('checkout.promo_expired_review')
+                    : t('checkout.total_changed_review'));
             } else if (err?.response?.status === 422) {
                 setError(t('checkout.validation'));
             } else {
@@ -137,6 +198,33 @@ export default function CheckoutPage() {
             <h1 className="section-title">{t('checkout.title')}</h1>
             <p className="mt-3 text-muted">{t('checkout.text')}</p>
             <p className="mt-2 text-xs text-muted">{t('cart.display_note')}</p>
+            <form onSubmit={submitPromo} className="mt-6 max-w-xl rounded-xl border border-line bg-surface p-4">
+                <label className="form-label">
+                    {t('cart.promo_label')}
+                    <div className="mt-2 flex gap-2">
+                        <input
+                            value={promoCode}
+                            onChange={(event) => setPromoCode(event.target.value)}
+                            className="form-input min-w-0 bg-white"
+                            maxLength={32}
+                            autoComplete="off"
+                            aria-label={t('cart.promo_label')}
+                        />
+                        <Button type="submit" className="shrink-0 px-3" disabled={promoBusy || !promoCode.trim()}>
+                            {promoBusy ? t('cart.promo_applying') : t('cart.promo_apply')}
+                        </Button>
+                    </div>
+                </label>
+                {promo && promoActive ? (
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-emerald-700">
+                        <span className="font-semibold">{promo.code} · −{promo.discount_percent}%</span>
+                        <button type="button" onClick={removePromo} className="font-semibold underline">{t('cart.promo_remove')}</button>
+                        <PromotionCountdown endsAt={promoExpiresAt} />
+                    </div>
+                ) : null}
+                {promoNotice ? <p role="status" className="mt-3 text-sm font-semibold text-emerald-700">{promoNotice}</p> : null}
+                {promoError ? <p role="alert" className="mt-3 text-sm font-semibold text-red-600">{promoError}</p> : null}
+            </form>
             <form onSubmit={submit} className="mt-8 grid gap-8 lg:grid-cols-[1fr_22rem]">
                 <div className="grid gap-5 rounded-xl border border-line p-5 sm:grid-cols-2 sm:p-7">
                     <label className="form-label">{t('checkout.full_name')}
@@ -165,6 +253,11 @@ export default function CheckoutPage() {
                         />
                     </label>
                     {error ? <p className="sm:col-span-2 text-sm font-semibold text-red-600">{error}</p> : null}
+                    {reviewTotal !== null ? (
+                        <p role="status" className="sm:col-span-2 rounded-lg bg-amber-50 p-4 text-sm font-semibold text-amber-900">
+                            {t('checkout.current_total')} {reviewTotal.toFixed(2)} ₾
+                        </p>
+                    ) : null}
                     {unavailable.length ? (
                         <ul className="sm:col-span-2 space-y-2 rounded-lg bg-red-50 p-4 text-sm">
                             {unavailable.map((row) => {
@@ -190,17 +283,43 @@ export default function CheckoutPage() {
                         {items.map((item) => (
                             <div key={item.id} className={`flex justify-between gap-4 text-sm ${unavailableIds.has(item.id) ? 'text-red-600' : ''}`}>
                                 <span className="line-clamp-1 text-muted">{item.quantity} × {item.snapshot.name}</span>
-                                <strong className="shrink-0">{(item.snapshot.price * item.quantity).toFixed(2)} ₾</strong>
+                                <strong className="shrink-0">{(livePrice(item.snapshot) * item.quantity).toFixed(2)} ₾</strong>
                             </div>
                         ))}
+                    </div>
+                    <div className="space-y-2 border-b border-line py-4 text-sm">
+                        <div className="flex justify-between text-muted">
+                            <span>{t('cart.subtotal')}</span>
+                            <span>{subtotal.toFixed(2)} ₾</span>
+                        </div>
+                        {promo && promoActive ? (
+                            <div className="flex justify-between font-semibold text-emerald-700">
+                                <span>{t('cart.promo_discount')} ({promo.code})</span>
+                                <span>−{promoDiscount.toFixed(2)} ₾</span>
+                            </div>
+                        ) : null}
                     </div>
                     <div className="my-5 flex justify-between">
                         <strong>{t('cart.total')}</strong>
                         <Price value={total} size="large" />
                     </div>
-                    <Button disabled={busy || !items.length} className="w-full" type="submit">
-                        {busy ? t('checkout.placing') : t('checkout.place')}
-                    </Button>
+                    {requiresTotalConfirmation ? (
+                        <Button
+                            className="w-full"
+                            type="button"
+                            onClick={() => {
+                                setRequiresTotalConfirmation(false);
+                                setReviewTotal(null);
+                                setError('');
+                            }}
+                        >
+                            {t('checkout.confirm_updated_total')}
+                        </Button>
+                    ) : (
+                        <Button disabled={busy || !items.length} className="w-full" type="submit">
+                            {busy ? t('checkout.placing') : t('checkout.place')}
+                        </Button>
+                    )}
                 </aside>
             </form>
         </div>
