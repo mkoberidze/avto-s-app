@@ -52,7 +52,7 @@ Route::middleware('throttle:120,1')->group(function () {
 });
 
 Route::middleware(['auth:sanctum', 'role:admin'])->prefix('admin')->group(function () {
-    Route::post('/catalog/sync', AdminCatalogSyncController::class)->middleware('throttle:1,5');
+    Route::post('/catalog/sync', AdminCatalogSyncController::class);
     Route::post('/settings/upload-logo', [SettingsController::class, 'uploadLogo']);
     Route::post('/settings/upload-favicon', [SettingsController::class, 'uploadFavicon']);
     Route::get('/settings', [SettingsController::class, 'index']);
