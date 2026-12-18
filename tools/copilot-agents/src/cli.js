@@ -171,7 +171,7 @@ async function main() {
         )
     );
     const runId = `${Date.now()}-${randomUUID().slice(0, 8)}`;
-permissionApprover.close();    const client = new CopilotClient({
+  const client = new CopilotClient({
         mode: "coding-agent",
         clientInfo: { applicationName: "copilot-parallel-agents" },
     });
