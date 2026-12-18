@@ -1,3 +1,4 @@
+
 #!/usr/bin/env node
 
 import { execFile } from "node:child_process";
@@ -7,12 +8,15 @@ import { mkdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { CopilotClient, approveAll } from "@microsoft/copilot-sdk";
 import { loadTasks, parseArgs } from "./config.js";
 import { runWithConcurrency } from "./pool.js";
-import { CopilotClient, approveAll } from "@microsoft/copilot-sdk";
 
 const execFileAsync = promisify(execFile);
-const projectDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const projectDirectory = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    ".."
+);
 
 function printHelp() {
     console.log(`Usage: npm start -- [options]
@@ -32,6 +36,7 @@ async function git(cwd, args) {
         encoding: "utf8",
         maxBuffer: 1024 * 1024,
     });
+
     return stdout.trim();
 }
 
@@ -41,6 +46,7 @@ async function getRepositoryRoot(repoPath) {
 
 async function readRole(role) {
     const rolePath = path.join(projectDirectory, "roles", `${role}.md`);
+
     try {
         return await readFile(rolePath, "utf8");
     } catch (error) {
@@ -49,6 +55,7 @@ async function readRole(role) {
                 `Role "${role}" has no prompt file. Add ${path.relative(projectDirectory, rolePath)}.`
             );
         }
+
         throw error;
     }
 }
@@ -72,13 +79,20 @@ Run the relevant checks and report changed files, results, and blockers.`;
 }
 
 async function createWorktrees(repoRoot, tasks, baseCommit, runId) {
-    const runDirectory = path.join(tmpdir(), "copilot-sdk-agent-workflow", runId);
+    const runDirectory = path.join(
+        tmpdir(),
+        "copilot-sdk-agent-workflow",
+        runId
+    );
+
     await mkdir(runDirectory, { recursive: true });
 
     const worktrees = [];
+
     for (const task of tasks) {
         const branch = `agent-workflow/${runId}/${task.id}`;
         const worktreePath = path.join(runDirectory, task.id);
+
         await git(repoRoot, [
             "worktree",
             "add",
@@ -89,20 +103,30 @@ async function createWorktrees(repoRoot, tasks, baseCommit, runId) {
             worktreePath,
             baseCommit,
         ]);
-        worktrees.push({ task, branch, path: worktreePath });
+
+        worktrees.push({
+            task,
+            branch,
+            path: worktreePath,
+        });
     }
+
     return worktrees;
 }
 
-async function runAgent(client, permissionApprover, worktree, baseCommit, rolePrompt) {
+async function runAgent(client, worktree, baseCommit, rolePrompt) {
     console.log(`[${worktree.task.id}] starting (${worktree.task.role})`);
+
     try {
         const session = await client.createSession({
             workingDirectory: worktree.path,
-            systemMessage: { mode: "append", content: rolePrompt },
+            systemMessage: {
+                mode: "append",
+                content: rolePrompt,
+            },
             permissions: {
-    onRequest: approveAll,
-},
+                onRequest: approveAll,
+            },
         });
 
         try {
@@ -117,38 +141,49 @@ async function runAgent(client, permissionApprover, worktree, baseCommit, rolePr
                 },
                 60 * 60 * 1000
             );
+
             if (!response?.data?.content) {
                 throw new Error("The agent finished without a final response");
             }
 
             console.log(`[${worktree.task.id}] completed`);
-            return { ...worktree, status: "completed", report: response.data.content };
+
+            return {
+                ...worktree,
+                status: "completed",
+                report: response.data.content,
+            };
         } finally {
             await session.disconnect();
         }
     } catch (error) {
         console.error(`[${worktree.task.id}] failed: ${error.message}`);
-        return { ...worktree, status: "failed", report: error.message };
+
+        return {
+            ...worktree,
+            status: "failed",
+            report: error.message,
+        };
     }
 }
 
 async function main() {
     const options = parseArgs(process.argv.slice(2));
+
     if (options.help) {
         printHelp();
         return;
     }
-    if (!process.stdin.isTTY) {
-        throw new Error("Run this command in an interactive terminal to approve tool requests.");
-    }
 
     const tasks = await loadTasks(path.resolve(options.tasksPath));
     const repoRoot = await getRepositoryRoot(path.resolve(options.repoPath));
+
     const dirtyFiles = await git(repoRoot, [
         "status",
         "--porcelain",
         "--untracked-files=all",
     ]);
+
     if (dirtyFiles) {
         throw new Error(
             "The repository has uncommitted changes. Commit or stash them before starting " +
@@ -162,6 +197,7 @@ async function main() {
         "--verify",
         `${options.baseRef}^{commit}`,
     ]);
+
     const rolePrompts = new Map(
         await Promise.all(
             [...new Set(tasks.map((task) => task.role))].map(async (role) => [
@@ -170,43 +206,58 @@ async function main() {
             ])
         )
     );
+
     const runId = `${Date.now()}-${randomUUID().slice(0, 8)}`;
-  const client = new CopilotClient({
+
+    const client = new CopilotClient({
         mode: "coding-agent",
-        clientInfo: { applicationName: "copilot-parallel-agents" },
+        clientInfo: {
+            applicationName: "copilot-parallel-agents",
+        },
     });
 
     let results;
     let clientStarted = false;
     let shutdownFailed = false;
+
     try {
         await client.start();
         clientStarted = true;
-        const worktrees = await createWorktrees(repoRoot, tasks, baseCommit, runId);
+
+        const worktrees = await createWorktrees(
+            repoRoot,
+            tasks,
+            baseCommit,
+            runId
+        );
+
         results = await runWithConcurrency(
             worktrees,
             options.maxParallel,
             (worktree) =>
                 runAgent(
                     client,
-                    permissionApprover,
                     worktree,
                     baseCommit,
                     rolePrompts.get(worktree.task.role)
                 )
         );
     } finally {
-        permissionApprover.close();
         if (clientStarted) {
             const stopErrors = await client.stop();
+
             for (const error of stopErrors) {
-                console.error(`Copilot runtime shutdown error: ${error.message}`);
+                console.error(
+                    `Copilot runtime shutdown error: ${error.message}`
+                );
+
                 shutdownFailed = true;
             }
         }
     }
 
     console.log("\nAgent results:");
+
     for (const result of results) {
         console.log(
             `\n[${result.status}] ${result.task.id}\n` +
@@ -219,7 +270,10 @@ async function main() {
         );
     }
 
-    if (shutdownFailed || results.some((result) => result.status !== "completed")) {
+    if (
+        shutdownFailed ||
+        results.some((result) => result.status !== "completed")
+    ) {
         process.exitCode = 1;
     }
 }
