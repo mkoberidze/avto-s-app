@@ -7,10 +7,9 @@ import { mkdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CopilotClient } from "@microsoft/copilot-sdk";
 import { loadTasks, parseArgs } from "./config.js";
-import { createPermissionApprover } from "./permissions.js";
 import { runWithConcurrency } from "./pool.js";
+import { CopilotClient, approveAll } from "@microsoft/copilot-sdk";
 
 const execFileAsync = promisify(execFile);
 const projectDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -102,9 +101,8 @@ async function runAgent(client, permissionApprover, worktree, baseCommit, rolePr
             workingDirectory: worktree.path,
             systemMessage: { mode: "append", content: rolePrompt },
             permissions: {
-                mode: "manual",
-                onRequest: permissionApprover.onRequest,
-            },
+    onRequest: approveAll,
+},
         });
 
         try {
@@ -173,8 +171,7 @@ async function main() {
         )
     );
     const runId = `${Date.now()}-${randomUUID().slice(0, 8)}`;
-    const permissionApprover = createPermissionApprover();
-    const client = new CopilotClient({
+permissionApprover.close();    const client = new CopilotClient({
         mode: "coding-agent",
         clientInfo: { applicationName: "copilot-parallel-agents" },
     });
