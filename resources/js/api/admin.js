@@ -1,93 +1,48 @@
-import axios from 'axios';
+import { getJson, patchJson, postJson, putJson } from './http.js';
+import { downloadFile } from './files.js';
 
-export function getAdminProducts(params = {}) {
-    return axios.get('/api/admin/products', { params }).then((res) => res.data);
-}
+// Every admin endpoint sits under /api/admin and needs an admin token.
+// The last `options` argument is passed to axios (e.g. `{ signal }`).
 
-export function syncAdminCatalog() {
-    return axios.post('/api/admin/catalog/sync').then((res) => res.data);
-}
-
-export function getAdminProduct(id) {
-    return axios.get(`/api/admin/products/${id}`).then((res) => res.data);
-}
-
-export function updateAdminProduct(id, payload) {
-    return axios.put(`/api/admin/products/${id}`, payload).then((res) => res.data);
-}
-
-export function getAdminCategories() {
-    return axios.get('/api/admin/categories').then((res) => res.data);
-}
-
-export function updateAdminCategory(id, payload) {
-    return axios.put(`/api/admin/categories/${id}`, payload).then((res) => res.data);
-}
-
-export function getAdminSettings() {
-    return axios.get('/api/admin/settings').then((res) => res.data);
-}
-
-export function saveAdminSettings(payload) {
-    return axios.post('/api/admin/settings', payload).then((res) => res.data);
-}
-
-export function uploadLogo(file) {
+function upload(url, field, file) {
     const data = new FormData();
-    data.append('logo', file);
-    return axios.post('/api/admin/settings/upload-logo', data).then((res) => res.data);
+    data.append(field, file);
+    return postJson(url, data);
 }
 
-export function uploadFavicon(file) {
-    const data = new FormData();
-    data.append('favicon', file);
-    return axios.post('/api/admin/settings/upload-favicon', data).then((res) => res.data);
-}
+// Dashboard
+export const getAdminDashboard = (options) => getJson('/admin/dashboard', undefined, options);
 
-export function getAdminDashboard() {
-    return axios.get('/api/admin/dashboard').then((res) => res.data);
-}
+// Catalog
+export const getAdminProducts = (params = {}, options) => getJson('/admin/products', params, options);
+export const getAdminProduct = (id, options) => getJson(`/admin/products/${id}`, undefined, options);
+export const updateAdminProduct = (id, payload) => putJson(`/admin/products/${id}`, payload);
+export const syncAdminCatalog = () => postJson('/admin/catalog/sync', null, { timeout: 0 });
+export const getAdminCategories = (options) => getJson('/admin/categories', undefined, options);
+export const updateAdminCategory = (id, payload) => putJson(`/admin/categories/${id}`, payload);
 
-export function getAdminOrders(params = {}) {
-    return axios.get('/api/admin/orders', { params }).then((res) => res.data);
-}
+// Settings
+export const getAdminSettings = (options) => getJson('/admin/settings', undefined, options);
+export const saveAdminSettings = (payload) => postJson('/admin/settings', payload);
+export const uploadLogo = (file) => upload('/admin/settings/upload-logo', 'logo', file);
+export const uploadFavicon = (file) => upload('/admin/settings/upload-favicon', 'favicon', file);
 
-export function getAdminOrder(id) {
-    return axios.get(`/api/admin/orders/${id}`).then((res) => res.data);
-}
+// Orders
+export const getAdminOrders = (params = {}, options) => getJson('/admin/orders', params, options);
+export const getAdminOrder = (id, options) => getJson(`/admin/orders/${id}`, undefined, options);
+export const updateAdminOrder = (id, payload) => patchJson(`/admin/orders/${id}`, payload);
+export const downloadAdminAttachment = (url, fallbackName) => downloadFile(url, fallbackName);
 
-export function updateAdminOrder(id, payload) {
-    return axios.patch(`/api/admin/orders/${id}`, payload).then((res) => res.data);
-}
+// Contact messages
+export const getAdminMessages = (params = {}, options) => getJson('/admin/messages', params, options);
+export const updateAdminMessage = (id, payload) => patchJson(`/admin/messages/${id}`, payload);
 
-export function getAdminMessages(params = {}) {
-    return axios.get('/api/admin/messages', { params }).then((res) => res.data);
-}
+// Brand promotions
+export const getAdminPromotions = (options) => getJson('/admin/promotions', undefined, options);
+export const saveAdminPromotion = (payload) => postJson('/admin/promotions', payload);
+export const endAdminPromotion = (id) => patchJson(`/admin/promotions/${id}/end`);
 
-export function updateAdminMessage(id, payload) {
-    return axios.patch(`/api/admin/messages/${id}`, payload).then((res) => res.data);
-}
-
-export function getAdminPromotions() {
-    return axios.get('/api/admin/promotions').then((res) => res.data);
-}
-
-export function saveAdminPromotion(payload) {
-    return axios.post('/api/admin/promotions', payload).then((res) => res.data);
-}
-
-export function endAdminPromotion(id) {
-    return axios.patch(`/api/admin/promotions/${id}/end`).then((res) => res.data);
-}
-
-export function getAdminPromoCodes() {
-    return axios.get('/api/admin/promo-codes').then((res) => res.data);
-}
-
-export function saveAdminPromoCode(payload) {
-    return axios.post('/api/admin/promo-codes', payload).then((res) => res.data);
-}
-
-export function endAdminPromoCode(id) {
-    return axios.patch(`/api/admin/promo-codes/${id}/end`).then((res) => res.data);
-}
+// Promo codes
+export const getAdminPromoCodes = (options) => getJson('/admin/promo-codes', undefined, options);
+export const saveAdminPromoCode = (payload) => postJson('/admin/promo-codes', payload);
+export const endAdminPromoCode = (id) => patchJson(`/admin/promo-codes/${id}/end`);

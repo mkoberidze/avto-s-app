@@ -1,40 +1,16 @@
-import axios from 'axios';
+import { getJson } from './http.js';
 
-function catalogGet(url, params = {}) {
-    return axios.get(url, {
-        params,
-        paramsSerializer: {
-            serialize(p) {
-                const search = new URLSearchParams();
-                Object.entries(p).forEach(([key, value]) => {
-                    if (Array.isArray(value)) {
-                        value.forEach((item) => search.append(`${key}[]`, item));
-                    } else if (value !== undefined && value !== null && value !== '') {
-                        search.append(key, String(value));
-                    }
-                });
-                return search.toString();
-            },
-        },
-    }).then((res) => res.data);
-}
+export const getSettings = (options) => getJson('/settings', undefined, options)
+    .then((data) => ({ ...data, logo_url: data?.logo_url || '' }));
 
-export function getSettings() {
-    return axios.get('/api/settings').then((res) => ({ ...res.data, logo_url: res.data?.logo_url || '' }));
-}
+export const getCategories = (options) => getJson('/categories', undefined, options);
+export const getBrands = (options) => getJson('/brands', undefined, options);
+export const getProducts = (params = {}, options) => getJson('/products', params, options);
+export const getProduct = (id, options) => getJson(`/products/${encodeURIComponent(id)}`, undefined, options);
 
-export function getCategories() {
-    return catalogGet('/api/categories');
-}
-
-export function getBrands() {
-    return catalogGet('/api/brands');
-}
-
-export function getProducts(params = {}) {
-    return catalogGet('/api/products', params);
-}
-
-export function getProduct(id) {
-    return catalogGet(`/api/products/${id}`);
+/** Several products in ONE request (`ids[]=..`), same item shape as the product list. */
+export function getProductsByIds(ids, options) {
+    const unique = [...new Set(ids.map(String))];
+    if (!unique.length) return Promise.resolve([]);
+    return getProducts({ ids: unique, per_page: unique.length }, options).then((data) => data?.products || []);
 }

@@ -1,16 +1,10 @@
-import './bootstrap';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './components/App.jsx';
+import App from './app/App.jsx';
 
 const container = document.getElementById('react-root');
 if (container) {
-    const root = createRoot(container);
-    root.render(
-        React.createElement(
-            React.StrictMode,
-            null,
-            React.createElement(App)
-        )
+    createRoot(container).render(
+        React.createElement(React.StrictMode, null, React.createElement(App))
     );
 }
