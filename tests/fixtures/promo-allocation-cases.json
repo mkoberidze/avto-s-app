@@ -1,0 +1,9 @@
+[
+  { "name": "empty", "lines": [], "percent": 10, "expected": [] },
+  { "name": "single line", "lines": [10000], "percent": 10, "expected": [1000] },
+  { "name": "half cent rounds up", "lines": [5], "percent": 10, "expected": [1] },
+  { "name": "ties go to earliest line", "lines": [333, 333, 333], "percent": 10, "expected": [34, 33, 33] },
+  { "name": "largest remainder", "lines": [1015, 1090, 1013], "percent": 7, "expected": [71, 76, 71] },
+  { "name": "existing OrderTest case", "lines": [20000, 7650], "percent": 10, "expected": [2000, 765] },
+  { "name": "mixed", "lines": [19999, 1, 1, 4567, 333], "percent": 13, "expected": [2600, 0, 0, 594, 43] }
+]
