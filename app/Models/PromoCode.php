@@ -2,11 +2,28 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasActiveWindow;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class PromoCode extends Model
 {
-    protected $guarded = [];
+    use HasActiveWindow;
+
+    public const APPLIES_TO_ALL = 'all';
+
+    public const APPLIES_TO_BRANDS = 'brands';
+
+    protected $fillable = [
+        'code',
+        'discount_percent',
+        'duration_days',
+        'applies_to',
+        'brands',
+        'starts_at',
+        'ends_at',
+        'is_active',
+    ];
 
     protected function casts(): array
     {
@@ -20,9 +37,24 @@ class PromoCode extends Model
         ];
     }
 
+    public static function normalizeCode(string $code): string
+    {
+        return strtoupper(trim($code));
+    }
+
+    public static function findActiveByCode(string $code): ?self
+    {
+        return static::query()->active()->where('code', static::normalizeCode($code))->first();
+    }
+
+    public function visits(): HasMany
+    {
+        return $this->hasMany(PromoCodeVisit::class);
+    }
+
     public function appliesToBrand(?string $brand): bool
     {
-        return $this->applies_to === 'all'
+        return $this->applies_to === self::APPLIES_TO_ALL
             || ($brand !== null && in_array($brand, $this->brands ?? [], true));
     }
 }

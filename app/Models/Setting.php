@@ -2,30 +2,30 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class Setting extends Model
 {
-    use HasFactory;
-
     protected $fillable = [
         'key',
         'value',
     ];
 
-    public static function get(string $key, $default = null)
+    public static function get(string $key, mixed $default = null): mixed
     {
-        $setting = self::where('key', $key)->first();
-        return $setting ? $setting->value : $default;
+        return static::query()->where('key', $key)->value('value') ?? $default;
     }
 
-    public static function set(string $key, $value): void
+    public static function set(string $key, mixed $value): void
     {
-        self::updateOrCreate(
-            ['key' => $key],
-            ['value' => $value]
-        );
+        static::query()->updateOrCreate(['key' => $key], ['value' => $value]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function allAsArray(): array
+    {
+        return static::query()->pluck('value', 'key')->all();
     }
 }
-

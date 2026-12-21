@@ -5,6 +5,9 @@ return [
     'categories_url' => env('NEOTECH_CATEGORIES_URL', 'https://shop.neotech.ge/data/category.json'),
     'brand_feature_key' => 'ბრენდი',
     'timeout' => (int) env('NEOTECH_TIMEOUT', 60),
+    // A sync is refused (nothing written) when the product feed has no valid
+    // rows or fewer than this share of the products currently in the feed.
+    'min_feed_ratio' => (float) env('CATALOG_MIN_FEED_RATIO', 0.5),
     'proxy' => [
         'username' => env('CATALOG_PROXY_USERNAME', ''),
         'password' => env('CATALOG_PROXY_PASSWORD', ''),

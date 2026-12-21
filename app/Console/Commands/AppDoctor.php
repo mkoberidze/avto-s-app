@@ -203,8 +203,7 @@ class AppDoctor extends Command
 
     private function checkSanctum(): void
     {
-        $raw = env('SANCTUM_TOKEN_EXPIRATION');
-        if ($raw === null || $raw === '') {
+        if (! config('sanctum.expiration_from_env')) {
             $this->markWarn('SANCTUM_TOKEN_EXPIRATION not set (default in use)');
         } else {
             $this->markOk('SANCTUM_TOKEN_EXPIRATION set');

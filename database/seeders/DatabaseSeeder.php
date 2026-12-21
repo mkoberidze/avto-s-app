@@ -5,10 +5,10 @@ namespace Database\Seeders;
 use App\Models\User;
 use App\Support\AdminPhones;
 use App\Support\GeorgianPhone;
-use Illuminate\Support\Facades\Hash;
-use Spatie\Permission\Models\Role;
-// use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\Hash;
+// use Illuminate\Database\Console\Seeds\WithoutModelEvents;
+use Spatie\Permission\Models\Role;
 
 class DatabaseSeeder extends Seeder
 {

@@ -2,11 +2,21 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasActiveWindow;
 use Illuminate\Database\Eloquent\Model;
 
 class BrandPromotion extends Model
 {
-    protected $guarded = [];
+    use HasActiveWindow;
+
+    protected $fillable = [
+        'brand',
+        'discount_percent',
+        'duration_days',
+        'starts_at',
+        'ends_at',
+        'is_active',
+    ];
 
     protected function casts(): array
     {

@@ -51,6 +51,9 @@ return [
         ? (int) env('SANCTUM_TOKEN_EXPIRATION')
         : 43200,
 
+    // Whether SANCTUM_TOKEN_EXPIRATION is set explicitly (checked by app:doctor).
+    'expiration_from_env' => env('SANCTUM_TOKEN_EXPIRATION') !== null && env('SANCTUM_TOKEN_EXPIRATION') !== '',
+
     /*
     |--------------------------------------------------------------------------
     | Token Prefix

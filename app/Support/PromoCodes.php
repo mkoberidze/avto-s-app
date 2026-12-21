@@ -2,10 +2,12 @@
 
 namespace App\Support;
 
-use App\Models\PromoCode;
-
 class PromoCodes
 {
+    /**
+     * Top-level SPA paths. A promo code with one of these names would shadow
+     * the route, because `/:promoCode` is the storefront's catch-all.
+     */
     private const RESERVED_CODES = [
         'about',
         'account',
@@ -25,16 +27,6 @@ class PromoCodes
         'storage',
         'up',
     ];
-
-    public static function active(string $code): ?PromoCode
-    {
-        return PromoCode::query()
-            ->where('code', strtoupper(trim($code)))
-            ->where('is_active', true)
-            ->where('starts_at', '<=', now())
-            ->where('ends_at', '>', now())
-            ->first();
-    }
 
     public static function isReserved(string $code): bool
     {

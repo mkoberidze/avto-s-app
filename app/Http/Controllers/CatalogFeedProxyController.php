@@ -2,53 +2,48 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Catalog\FeedClient;
+use App\Services\Catalog\FeedException;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Client\RequestException;
-use Illuminate\Support\Facades\Http;
 
+/**
+ * Relays the Neotech feeds from the (IP-whitelisted) production server so a
+ * local install can sync. Protected by AuthenticateCatalogFeedProxy.
+ */
 class CatalogFeedProxyController extends Controller
 {
+    public function __construct(private readonly FeedClient $feeds) {}
+
     public function categories(): JsonResponse
     {
-        return $this->feed((string) config('catalog.categories_url'), 'categories');
+        return $this->relay((string) config('catalog.categories_url'), 'categories');
     }
 
     public function products(): JsonResponse
     {
-        return $this->feed((string) config('catalog.products_url'), 'products');
+        return $this->relay((string) config('catalog.products_url'), 'products');
     }
 
-    private function feed(string $url, string $label): JsonResponse
+    private function relay(string $url, string $label): JsonResponse
     {
         try {
-            $response = Http::timeout((int) config('catalog.timeout', 60))
-                ->retry(2, 200)
-                ->get($url);
-        } catch (RequestException $exception) {
-            return response()->json([
-                'message' => "Upstream {$label} feed returned HTTP {$exception->response->status()}.",
-            ], 502);
-        } catch (\Throwable $exception) {
-            report($exception);
+            return response()->json($this->feeds->fetchRemote($url));
+        } catch (FeedException $e) {
+            return response()->json(['message' => $this->upstreamError($e, $label)], 502);
+        }
+    }
 
-            return response()->json([
-                'message' => "Could not fetch the upstream {$label} feed.",
-            ], 502);
+    private function upstreamError(FeedException $e, string $label): string
+    {
+        if ($e->kind === FeedException::INVALID) {
+            return "Upstream {$label} feed is empty or not a JSON array.";
+        }
+        if ($e->httpStatus !== null) {
+            return "Upstream {$label} feed returned HTTP {$e->httpStatus}.";
         }
 
-        if (! $response->successful()) {
-            return response()->json([
-                'message' => "Upstream {$label} feed returned HTTP {$response->status()}.",
-            ], 502);
-        }
+        report($e->getPrevious() ?? $e);
 
-        $data = json_decode($response->body(), true);
-        if (! is_array($data) || $data === [] || ! array_is_list($data)) {
-            return response()->json([
-                'message' => "Upstream {$label} feed is empty or not a JSON array.",
-            ], 502);
-        }
-
-        return response()->json($data);
+        return "Could not fetch the upstream {$label} feed.";
     }
 }

@@ -4,29 +4,29 @@ namespace App\Support;
 
 use App\Models\BrandPromotion;
 use App\Models\Product;
+
 class BrandPromotions
 {
     /**
+     * Currently active promotions keyed by brand.
+     *
      * @return array<string, BrandPromotion>
      */
     public static function activeMap(): array
     {
-        return BrandPromotion::query()
-            ->where('is_active', true)
-            ->where('starts_at', '<=', now())
-            ->where('ends_at', '>', now())
-            ->get()
-            ->keyBy('brand')
-            ->all();
+        return BrandPromotion::query()->active()->get()->keyBy('brand')->all();
     }
 
     /**
-     * @param array<string, BrandPromotion>|null $promotions
+     * Price of a product after its brand promotion. Only priced products
+     * (price > 0) are discounted.
+     *
+     * @param  array<string, BrandPromotion>|null  $promotions
      * @return array{price: float, original_price?: float, discount_percent?: int, promotion_ends_at?: string}
      */
     public static function pricing(Product $product, ?array $promotions = null): array
     {
-        $price = round((float) $product->price, 2);
+        $price = Money::toFloat($product->price);
         $promotions ??= self::activeMap();
         $promotion = $promotions[$product->brand] ?? null;
 
