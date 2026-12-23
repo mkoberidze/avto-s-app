@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 import { Outlet } from 'react-router-dom';
+import ScrollToTop from '../../ui/ScrollToTop.jsx';
 import { SkeletonList } from '../../ui/Skeleton.jsx';
 import CartDrawer from '../cart/CartDrawer.jsx';
 import PromoCodeBanner from '../promo/PromoCodeBanner.jsx';
@@ -11,6 +12,7 @@ export default function StorefrontLayout() {
     return (
         <StorefrontDataProvider>
             <div className="storefront-root min-h-screen bg-white text-ink">
+                <ScrollToTop />
                 <Header />
                 <PromoCodeBanner />
                 <main>

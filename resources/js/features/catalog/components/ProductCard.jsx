@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ShoppingCart } from 'lucide-react';
 import { useI18n } from '../../../lib/i18n.js';
 import { useCart } from '../../cart/CartContext.jsx';
+import { productPath } from '../paths.js';
 import { isPurchasable } from '../product.js';
 import ProductImage from './ProductImage.jsx';
 import ProductPrice from './ProductPrice.jsx';
@@ -11,7 +12,7 @@ import StockBadge from './StockBadge.jsx';
 function ProductCard({ product }) {
     const t = useI18n();
     const { addItem } = useCart();
-    const href = `/products/${product.id}`;
+    const href = productPath(product);
 
     return (
         <article className="group flex min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-white transition hover:-translate-y-1 hover:shadow-card">

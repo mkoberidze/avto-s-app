@@ -17,4 +17,16 @@ class StoreBrandPromotionRequest extends FormRequest
             'duration_days' => ['required', 'integer', Rule::in(BrandPromotion::DURATIONS)],
         ];
     }
+
+    /**
+     * Attributes to update on the brand's promotion (the brand is the key).
+     *
+     * @return array<string, mixed>
+     */
+    public function toAttributes(): array
+    {
+        $data = $this->validated();
+
+        return ['discount_percent' => $data['discount_percent'], ...BrandPromotion::windowFor((int) $data['duration_days'])];
+    }
 }

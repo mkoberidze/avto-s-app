@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ChevronRight, ShoppingCart } from 'lucide-react';
 import { getProduct, getProducts } from '../../api/catalog.js';
 import { errorStatus } from '../../api/http.js';
 import { useAsync } from '../../hooks/useAsync.js';
+import { usePageMeta } from '../../hooks/usePageTitle.js';
 import { useI18n } from '../../lib/i18n.js';
 import Button from '../../ui/Button.jsx';
 import EmptyState from '../../ui/EmptyState.jsx';
@@ -14,6 +15,7 @@ import { clampQuantity } from '../cart/cartStorage.js';
 import NotFoundPage from '../storefront/pages/NotFoundPage.jsx';
 import { useStorefrontData } from '../storefront/StorefrontDataContext.jsx';
 import { categoryChain } from './categories.js';
+import { categoryPath, idFromParam, productPath } from './paths.js';
 import ProductCard from './components/ProductCard.jsx';
 import ProductGallery from './components/ProductGallery.jsx';
 import ProductPrice from './components/ProductPrice.jsx';
@@ -44,8 +46,40 @@ function addButtonLabel(product, t) {
     return product.in_stock ? t('product.price_on_request') : t('product.out_of_stock');
 }
 
+/** Head tags and Product JSON-LD, the same fields the server renders (App\Services\Seo). */
+function productMeta(product) {
+    if (!product) return { title: null };
+    const url = `${window.location.origin}${productPath(product)}`;
+    const price = product.price_on_request ? null : Number(product.price).toFixed(2);
+    const facts = [product.name, product.brand, product.product_code ? `კოდი ${product.product_code}` : ''].filter(Boolean).join(', ');
+    const priceText = price ? `ფასი ${price} ₾.` : 'ფასი მოთხოვნით.';
+    const description = `${facts}. ${priceText} ${product.in_stock ? 'მარაგშია.' : 'არ არის მარაგში.'} ${product.short_description || ''}`.trim().slice(0, 160);
+    const schema = {
+        '@context': 'https://schema.org',
+        '@type': 'Product',
+        name: product.name,
+        url,
+        sku: product.product_code || undefined,
+        image: product.images || [],
+        description: product.short_description || undefined,
+        brand: product.brand ? { '@type': 'Brand', name: product.brand } : undefined,
+        offers: price ? {
+            '@type': 'Offer',
+            url,
+            priceCurrency: 'GEL',
+            price,
+            availability: product.in_stock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+            itemCondition: 'https://schema.org/NewCondition',
+        } : undefined,
+    };
+    return { title: product.name, description, image: product.images?.[0], type: 'product', jsonLd: [schema] };
+}
+
 export default function ProductPage() {
-    const { id } = useParams();
+    const t = useI18n();
+    // The param is "123" or "123-slug"; the id is the key.
+    const id = idFromParam(useParams().id);
+    if (!id) return <NotFoundPage title={t('product.not_found')} actionTo="/products" actionLabel={t('product.back_catalog')} secondaryTo={null} />;
     // A new product id remounts the details, so quantity and tab start fresh.
     return <ProductDetails key={id} id={id} />;
 }
@@ -70,6 +104,16 @@ function ProductDetails({ id }) {
     );
 
     const crumbs = useMemo(() => (product ? categoryChain(categories, product.category_id) : []), [categories, product]);
+
+    usePageMeta(productMeta(product));
+
+    // Old or mistyped slugs move to the canonical URL (the server answers 301 for them).
+    const navigate = useNavigate();
+    const { pathname, search } = useLocation();
+    const canonical = product ? productPath(product) : null;
+    useEffect(() => {
+        if (canonical && pathname !== canonical) navigate(`${canonical}${search}`, { replace: true });
+    }, [canonical, pathname, search, navigate]);
 
     if (productRequest.error) {
         if (errorStatus(productRequest.error) === 404) {
@@ -97,7 +141,7 @@ function ProductDetails({ id }) {
                 {crumbs.map((crumb) => (
                     <span key={crumb.id} className="flex min-w-0 items-center gap-2">
                         <ChevronRight size={13} aria-hidden="true" />
-                        <Link to={`/products/category/${crumb.id}`} className="max-w-[10rem] truncate">{crumb.name}</Link>
+                        <Link to={categoryPath(crumb)} className="max-w-[10rem] truncate">{crumb.name}</Link>
                     </span>
                 ))}
                 <ChevronRight size={13} aria-hidden="true" />

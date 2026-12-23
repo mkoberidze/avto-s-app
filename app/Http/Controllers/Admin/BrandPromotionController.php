@@ -26,10 +26,9 @@ class BrandPromotionController extends Controller
      */
     public function store(StoreBrandPromotionRequest $request): JsonResponse
     {
-        $data = $request->validated();
         $promotion = BrandPromotion::query()->updateOrCreate(
-            ['brand' => $data['brand']],
-            ['discount_percent' => $data['discount_percent'], ...BrandPromotion::windowFor((int) $data['duration_days'])]
+            ['brand' => $request->validated('brand')],
+            $request->toAttributes()
         );
 
         return (new BrandPromotionResource($promotion))->response()->setStatusCode(200);

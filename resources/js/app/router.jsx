@@ -11,6 +11,7 @@ import ContactPage from '../features/storefront/pages/ContactPage.jsx';
 import HomePage from '../features/storefront/pages/HomePage.jsx';
 import NotFoundPage from '../features/storefront/pages/NotFoundPage.jsx';
 import StorefrontLayout from '../features/storefront/StorefrontLayout.jsx';
+import RouteError from '../ui/RouteError.jsx';
 import { SkeletonList } from '../ui/Skeleton.jsx';
 
 // Loaded on demand: customers never download the admin panel, and the
@@ -34,6 +35,7 @@ export const routes = [
     { path: '/services', element: <Navigate to="/" replace /> },
     {
         path: '/admin',
+        errorElement: <RouteError />,
         element: (
             <Suspense fallback={<div className="min-h-screen bg-surface" />}>
                 <AdminLayout />
@@ -48,6 +50,7 @@ export const routes = [
     },
     {
         element: <StorefrontLayout />,
+        errorElement: <RouteError />,
         children: [
             { path: '/', element: <HomePage /> },
             { path: '/products', element: <CatalogPage /> },

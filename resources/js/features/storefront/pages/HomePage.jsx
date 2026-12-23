@@ -6,8 +6,10 @@ import { useAsync } from '../../../hooks/useAsync.js';
 import { useI18n } from '../../../lib/i18n.js';
 import { navCategoryRoots } from '../../catalog/categories.js';
 import ProductCard from '../../catalog/components/ProductCard.jsx';
+import { categoryPath } from '../../catalog/paths.js';
 import { ProductGridSkeleton } from '../../catalog/components/ProductSkeleton.jsx';
 import { useStorefrontData } from '../StorefrontDataContext.jsx';
+import { usePageTitle } from '../../../hooks/usePageTitle.js';
 
 // Home tiles: matched to the navigation categories by their (feed) name.
 const CATEGORY_TILES = [
@@ -40,6 +42,7 @@ async function loadFeatured({ signal }) {
 
 export default function HomePage() {
     const t = useI18n();
+    usePageTitle('');
     const { categories } = useStorefrontData();
     const featured = useAsync(loadFeatured, [], { initialData: [] });
 
@@ -61,7 +64,7 @@ export default function HomePage() {
                     {tiles.map(({ category, image, text }, index) => (
                         <Link
                             key={category.id}
-                            to={`/products/category/${category.id}`}
+                            to={categoryPath(category)}
                             className="group relative isolate flex min-h-[340px] min-w-0 flex-col justify-between overflow-hidden rounded-xl bg-navy p-6 text-white shadow-sm transition-shadow duration-300 hover:shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-4"
                         >
                             <img src={`/images/categories/${image}`} alt="" className="absolute inset-0 -z-20 h-full w-full object-cover object-[65%_center] transition-transform duration-700 group-hover:scale-105 motion-reduce:transform-none" />

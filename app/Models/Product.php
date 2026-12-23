@@ -58,6 +58,47 @@ class Product extends Model
             ->where($this->qualifyColumn('is_hidden'), false);
     }
 
+    /**
+     * Admin list filters (category, search, brand, status, featured).
+     *
+     * @param  array<string, mixed>  $filters
+     */
+    public function scopeAdminFilter(Builder $query, array $filters, bool $featured = false): Builder
+    {
+        if (isset($filters['category_id'])) {
+            $query->whereIn('category_id', Category::descendantIds((int) $filters['category_id']));
+        }
+        if (isset($filters['q']) && $filters['q'] !== '') {
+            $query->search($filters['q']);
+        }
+        if (isset($filters['brand']) && $filters['brand'] !== '') {
+            $query->where('brand', $filters['brand']);
+        }
+        match ($filters['status'] ?? 'all') {
+            'visible' => $query->visible(),
+            'hidden' => $query->where('is_hidden', true),
+            'gone' => $query->where('in_feed', false),
+            default => null,
+        };
+        if ($featured) {
+            $query->where('is_featured', true);
+        }
+
+        return $query;
+    }
+
+    public function scopeSortBy(Builder $query, string $sort): Builder
+    {
+        match ($sort) {
+            'priceAsc' => $query->orderBy('price')->orderBy('id'),
+            'priceDesc' => $query->orderByDesc('price')->orderBy('id'),
+            'name' => $query->orderBy('name_ka')->orderBy('id'),
+            default => $query->orderByDesc('first_seen_at')->orderByDesc('id'),
+        };
+
+        return $query;
+    }
+
     public function scopeBranded(Builder $query): Builder
     {
         return $query->whereNotNull($this->qualifyColumn('brand'))

@@ -27,14 +27,7 @@ class PromoCodeController extends Controller
 
     public function store(StorePromoCodeRequest $request): JsonResponse
     {
-        $data = $request->validated();
-        $promoCode = PromoCode::query()->create([
-            'code' => $data['code'],
-            'discount_percent' => $data['discount_percent'],
-            'applies_to' => $data['applies_to'],
-            'brands' => $data['applies_to'] === PromoCode::APPLIES_TO_BRANDS ? $data['brands'] : null,
-            ...PromoCode::windowFor((int) $data['duration_days']),
-        ]);
+        $promoCode = PromoCode::query()->create($request->toAttributes());
 
         return (new PromoCodeResource($promoCode))->response()->setStatusCode(201);
     }

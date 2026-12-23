@@ -6,6 +6,7 @@ import { loginRedirect } from '../../lib/safePath.js';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { useCart } from '../cart/CartContext.jsx';
 import { childrenOf, navCategoryRoots } from '../catalog/categories.js';
+import { categoryPath } from '../catalog/paths.js';
 import { useStorefrontData } from './StorefrontDataContext.jsx';
 
 const navLinkClass = ({ isActive }) => (isActive ? 'text-accent' : 'hover:text-accent');
@@ -96,12 +97,12 @@ export default function Header() {
                             <div className="grid gap-1 sm:grid-cols-2">
                                 {roots.map((root) => (
                                     <div key={root.id}>
-                                        <Link to={`/products/category/${root.id}`} className="block rounded-lg px-3 py-2.5 hover:bg-surface hover:text-accent">{root.name}</Link>
+                                        <Link to={categoryPath(root)} className="block rounded-lg px-3 py-2.5 hover:bg-surface hover:text-accent">{root.name}</Link>
                                         {childrenOf(categories, root.id)
                                             .sort((a, b) => (b.product_count || 0) - (a.product_count || 0))
                                             .slice(0, 4)
                                             .map((child) => (
-                                                <Link key={child.id} to={`/products/category/${child.id}`} className="block truncate rounded-lg px-3 py-1.5 text-sm text-muted hover:bg-surface hover:text-accent">
+                                                <Link key={child.id} to={categoryPath(child)} className="block truncate rounded-lg px-3 py-1.5 text-sm text-muted hover:bg-surface hover:text-accent">
                                                     {child.name}
                                                 </Link>
                                             ))}
@@ -127,7 +128,7 @@ export default function Header() {
                     />
                     <nav className="space-y-1" aria-label={t('nav.categories')}>
                         {roots.map((root) => (
-                            <Link onClick={closeMenu} key={root.id} to={`/products/category/${root.id}`} className="block rounded-lg px-3 py-2 font-semibold text-navy hover:bg-surface">{root.name}</Link>
+                            <Link onClick={closeMenu} key={root.id} to={categoryPath(root)} className="block rounded-lg px-3 py-2 font-semibold text-navy hover:bg-surface">{root.name}</Link>
                         ))}
                         {isAdmin ? <Link onClick={closeMenu} to="/admin/dashboard" className="block rounded-lg px-3 py-2 font-semibold text-navy">{t('nav.admin')}</Link> : null}
                         <Link onClick={closeMenu} to="/about" className="block rounded-lg px-3 py-2 font-semibold text-navy">{t('nav.about')}</Link>

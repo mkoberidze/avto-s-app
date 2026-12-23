@@ -1,5 +1,6 @@
 import { Building2 } from 'lucide-react';
 import { useI18n } from '../../../lib/i18n.js';
+import { usePageTitle } from '../../../hooks/usePageTitle.js';
 
 const STATS = [
     ['15+', 'about.stat_warranty'],
@@ -10,6 +11,7 @@ const STATS = [
 
 export default function AboutPage() {
     const t = useI18n();
+    usePageTitle(t('nav.about'));
     return (
         <>
             <section className="bg-navy">

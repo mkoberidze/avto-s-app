@@ -12,6 +12,7 @@ use App\Models\Order;
 use App\Services\Orders\OrderAttachments;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Carbon;
 use Symfony\Component\HttpFoundation\Response;
 
 class OrderController extends Controller
@@ -27,10 +28,10 @@ class OrderController extends Controller
 
         $base = Order::query()
             ->when($request->search(), fn (Builder $query, string $q) => $query->search($q))
-            ->when($request->from(), fn (Builder $query, $from) => $query->where('created_at', '>=', $from))
-            ->when($request->until(), fn (Builder $query, $until) => $query->where('created_at', '<', $until));
+            ->when($request->from(), fn (Builder $query, Carbon $from) => $query->createdFrom($from))
+            ->when($request->until(), fn (Builder $query, Carbon $until) => $query->createdBefore($until));
 
-        $filtered = (clone $base)->when($request->status(), fn (Builder $query, OrderStatus $status) => $query->where('status', $status));
+        $filtered = (clone $base)->when($request->status(), fn (Builder $query, OrderStatus $status) => $query->withStatus($status));
 
         return response()->json([
             'orders' => OrderResource::collection(

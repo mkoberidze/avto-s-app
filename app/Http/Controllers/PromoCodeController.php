@@ -27,12 +27,7 @@ class PromoCodeController extends Controller
             return $this->invalid();
         }
 
-        PromoCodeVisit::query()->insertOrIgnore([
-            'promo_code_id' => $promoCode->id,
-            'visitor_key_hash' => PromoCodeVisit::hashVisitorKey($request->validated('visitor_key')),
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        PromoCodeVisit::record($promoCode, $request->validated('visitor_key'));
 
         return new PromoCodeResource($promoCode);
     }

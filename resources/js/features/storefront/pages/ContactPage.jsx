@@ -8,6 +8,7 @@ import { FieldError } from '../../../ui/Alert.jsx';
 import Button from '../../../ui/Button.jsx';
 import PhoneInput from '../../../ui/PhoneInput.jsx';
 import { useStorefrontData } from '../StorefrontDataContext.jsx';
+import { usePageTitle } from '../../../hooks/usePageTitle.js';
 
 const EMPTY_FORM = { name: '', phone: '', email: '', message: '', website: '' };
 
@@ -29,6 +30,7 @@ function sendErrorMessage(error, t) {
 
 export default function ContactPage() {
     const t = useI18n();
+    usePageTitle(t('nav.contact'));
     const { contact } = useStorefrontData();
     const [form, setForm] = useState(EMPTY_FORM);
     const [busy, setBusy] = useState(false);

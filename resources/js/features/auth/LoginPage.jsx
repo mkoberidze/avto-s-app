@@ -11,6 +11,7 @@ import PhoneInput from '../../ui/PhoneInput.jsx';
 import Skeleton from '../../ui/Skeleton.jsx';
 import { useAuth } from './AuthContext.jsx';
 import OtpCodeInput, { emptyCode, OTP_LENGTH } from './OtpCodeInput.jsx';
+import { usePageTitle } from '../../hooks/usePageTitle.js';
 
 const RESEND_SECONDS = 60;
 
@@ -23,6 +24,7 @@ function requestErrorMessage(error, t) {
 
 export default function LoginPage() {
     const t = useI18n();
+    usePageTitle(t('nav.sign_in'), { indexable: false });
     const navigate = useNavigate();
     const location = useLocation();
     const { isAuthenticated, loading, requestOtp, verifyOtp } = useAuth();

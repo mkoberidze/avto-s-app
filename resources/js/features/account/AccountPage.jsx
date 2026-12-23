@@ -10,6 +10,7 @@ import EmptyState from '../../ui/EmptyState.jsx';
 import { SkeletonList } from '../../ui/Skeleton.jsx';
 import { useAuth } from '../auth/AuthContext.jsx';
 import OrderHistoryItem from './components/OrderHistoryItem.jsx';
+import { usePageTitle } from '../../hooks/usePageTitle.js';
 
 function ProfileForm({ user, updateProfile }) {
     const t = useI18n();
@@ -49,6 +50,7 @@ function ProfileForm({ user, updateProfile }) {
 /** Rendered inside RequireAuth. */
 export default function AccountPage() {
     const t = useI18n();
+    usePageTitle(t('nav.account'), { indexable: false });
     const navigate = useNavigate();
     const { user, signOut, updateProfile } = useAuth();
     const orders = useAsync(({ signal }) => getMyOrders({ signal }), [], { initialData: [] });

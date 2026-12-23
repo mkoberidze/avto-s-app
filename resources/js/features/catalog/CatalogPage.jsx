@@ -1,14 +1,19 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Filter, Search, SlidersHorizontal } from 'lucide-react';
 import { getBrands, getProducts } from '../../api/catalog.js';
+import { isAbort } from '../../api/http.js';
 import { useAsync } from '../../hooks/useAsync.js';
+import { usePageMeta } from '../../hooks/usePageTitle.js';
 import { useI18n } from '../../lib/i18n.js';
+import { categoryIntro } from '../../lib/seoData.js';
 import Button from '../../ui/Button.jsx';
 import Drawer from '../../ui/Drawer.jsx';
 import EmptyState from '../../ui/EmptyState.jsx';
+import NotFoundPage from '../storefront/pages/NotFoundPage.jsx';
 import { useStorefrontData } from '../storefront/StorefrontDataContext.jsx';
 import CatalogFilters from './components/CatalogFilters.jsx';
+import { categoryPath, idFromParam } from './paths.js';
 import ProductCard from './components/ProductCard.jsx';
 import { ProductGridSkeleton } from './components/ProductSkeleton.jsx';
 
@@ -40,9 +45,14 @@ function productQuery(filters, categoryId, page) {
 
 export default function CatalogPage() {
     const t = useI18n();
-    const { id: categoryId } = useParams();
+    // The param is "12" or "12-slug"; the id is the key.
+    const { id: categoryParam } = useParams();
+    const categoryId = categoryParam === undefined ? undefined : idFromParam(categoryParam);
     const [params, setParams] = useSearchParams();
-    const { categories } = useStorefrontData();
+    const { categories, categoriesLoaded } = useStorefrontData();
+    const category = categoryId ? categories.find((c) => String(c.id) === categoryId) : null;
+    // Only visible, non-empty categories are listed; anything else is a 404 (as on the server).
+    const unknownCategory = categoryParam !== undefined && (!categoryId || (categoriesLoaded && !category));
     const [filtersOpen, setFiltersOpen] = useState(false);
     const [loadingMore, setLoadingMore] = useState(false);
     const [mobileQuery, setMobileQuery] = useState(params.get('q') || '');
@@ -60,8 +70,30 @@ export default function CatalogPage() {
             .then((data) => ({ products: data.products || [], total: data.total || 0, page: 1 })),
         [filters, categoryId]
     );
+    const loadMoreRef = useRef(null);
+
+    // A new result set (or leaving the page) invalidates any "load more" still in flight.
+    useEffect(() => {
+        setLoadingMore(false);
+        return () => loadMoreRef.current?.abort();
+    }, [filters, categoryId]);
+
     const products = result.data?.products || [];
     const total = result.data?.total || 0;
+
+    usePageMeta({
+        title: categoryParam === undefined ? t('catalog.title') : category?.name,
+        description: category ? categoryIntro(category.id) : '',
+        image: products[0]?.images?.[0],
+    });
+
+    // Old or mistyped slugs move to the canonical URL (the server answers 301 for them).
+    const navigate = useNavigate();
+    const { pathname, search } = useLocation();
+    const canonical = category ? categoryPath(category) : null;
+    useEffect(() => {
+        if (canonical && pathname !== canonical) navigate(`${canonical}${search}`, { replace: true });
+    }, [canonical, pathname, search, navigate]);
 
     function updateFilters(patch) {
         const next = new URLSearchParams(params);
@@ -75,29 +107,37 @@ export default function CatalogPage() {
 
     async function loadMore() {
         const nextPage = (result.data?.page || 1) + 1;
+        loadMoreRef.current?.abort();
+        const controller = new AbortController();
+        loadMoreRef.current = controller;
         setLoadingMore(true);
         try {
-            const data = await getProducts(productQuery(filters, categoryId, nextPage));
+            const data = await getProducts(productQuery(filters, categoryId, nextPage), { signal: controller.signal });
+            if (controller.signal.aborted) return;
             result.setData((current) => ({
                 products: [...(current?.products || []), ...(data.products || [])],
                 total: data.total || 0,
                 page: nextPage,
             }));
-        } catch {
+        } catch (error) {
+            if (isAbort(error)) return;
             // The button stays so the customer can try again.
         } finally {
-            setLoadingMore(false);
+            if (loadMoreRef.current === controller) setLoadingMore(false);
         }
     }
 
+    if (unknownCategory) return <NotFoundPage />;
+
     const filterProps = { categories, categoryId, brands: brands.data || [], filters, onChange: updateFilters };
+    const intro = category ? categoryIntro(category.id) : '';
 
     return (
         <div className="container-shell py-8 sm:py-12">
             <div className="mb-8">
                 <p className="section-kicker">{t('nav.catalog')}</p>
-                <h1 className="section-title">{t('catalog.title')}</h1>
-                <p className="mt-3 max-w-2xl text-sm leading-6 text-muted">{t('catalog.lead')}</p>
+                <h1 className="section-title">{category?.name || t('catalog.title')}</h1>
+                <p className="mt-3 max-w-2xl text-sm leading-6 text-muted">{intro || t('catalog.lead')}</p>
             </div>
             <form role="search" onSubmit={(e) => { e.preventDefault(); updateFilters({ q: mobileQuery.trim() }); }} className="mb-5 flex lg:hidden">
                 <input

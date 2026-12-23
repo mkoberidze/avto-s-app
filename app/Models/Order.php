@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
 class Order extends Model
 {
@@ -68,6 +69,21 @@ class Order extends Model
                 $inner->orWhere('id', $id);
             }
         });
+    }
+
+    public function scopeCreatedFrom(Builder $query, Carbon $from): Builder
+    {
+        return $query->where('created_at', '>=', $from);
+    }
+
+    public function scopeCreatedBefore(Builder $query, Carbon $until): Builder
+    {
+        return $query->where('created_at', '<', $until);
+    }
+
+    public function scopeWithStatus(Builder $query, OrderStatus $status): Builder
+    {
+        return $query->where('status', $status);
     }
 
     /**

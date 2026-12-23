@@ -11,5 +11,5 @@ export default function ProductImage({ src, alt, className = '' }) {
             </div>
         );
     }
-    return <img src={src} alt={alt || ''} loading="lazy" className={className} onError={() => setFailedSrc(src)} />;
+    return <img src={src} alt={alt || ''} loading="lazy" decoding="async" className={className} onError={() => setFailedSrc(src)} />;
 }

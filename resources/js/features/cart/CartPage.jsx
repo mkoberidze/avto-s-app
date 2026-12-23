@@ -7,9 +7,11 @@ import PromoCodeForm from '../promo/PromoCodeForm.jsx';
 import { useCart } from './CartContext.jsx';
 import CartLines from './components/CartLines.jsx';
 import OrderSummary from './components/OrderSummary.jsx';
+import { usePageTitle } from '../../hooks/usePageTitle.js';
 
 export default function CartPage() {
     const t = useI18n();
+    usePageTitle(t('nav.cart'), { indexable: false });
     const { items } = useCart();
 
     return (

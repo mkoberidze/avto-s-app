@@ -22,13 +22,15 @@ export function StorefrontDataProvider({ children }) {
         return {
             settings: data,
             categories: categories.data || NO_CATEGORIES,
+            // False until the category list has loaded (or failed), so pages can tell "unknown" from "not yet loaded".
+            categoriesLoaded: !categories.loading,
             contact: {
                 phone: data.phone || t('contact.phone'),
                 email: data.contact_email || t('contact.email'),
                 address: data.address || t('contact.address'),
             },
         };
-    }, [settings.data, categories.data, t]);
+    }, [settings.data, categories.data, categories.loading, t]);
 
     return <StorefrontDataContext.Provider value={value}>{children}</StorefrontDataContext.Provider>;
 }

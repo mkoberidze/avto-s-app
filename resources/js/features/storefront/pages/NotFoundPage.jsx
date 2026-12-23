@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { useNoIndex } from '../../../hooks/useNoIndex.js';
 import { useI18n } from '../../../lib/i18n.js';
 import Button from '../../../ui/Button.jsx';
+import { usePageTitle } from '../../../hooks/usePageTitle.js';
 
 /**
  * "Page not found" (404). Used for unknown routes, missing products/orders and
@@ -9,6 +10,7 @@ import Button from '../../../ui/Button.jsx';
  */
 export default function NotFoundPage({ title, body, actionTo = '/', actionLabel, secondaryTo = '/products', secondaryLabel }) {
     const t = useI18n();
+    usePageTitle(title || t('notfound.title'), { indexable: false });
     useNoIndex();
     return (
         <div className="container-shell grid min-h-[30rem] place-items-center py-12 text-center">

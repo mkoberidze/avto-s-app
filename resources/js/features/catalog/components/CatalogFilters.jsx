@@ -4,6 +4,7 @@ import { useI18n } from '../../../lib/i18n.js';
 import Button from '../../../ui/Button.jsx';
 import Switch from '../../../ui/Switch.jsx';
 import CategoryTree from './CategoryTree.jsx';
+import { categoryPath } from '../paths.js';
 
 const BRANDS_COLLAPSED = 12;
 
@@ -43,7 +44,10 @@ export default function CatalogFilters({ categories, categoryId, brands, filters
                     key={categories.length}
                     categories={categories}
                     activeId={categoryId}
-                    onSelect={(id) => navigate(id ? `/products/category/${id}` : '/products')}
+                    onSelect={(id) => {
+                        const selected = id ? categories.find((c) => String(c.id) === String(id)) : null;
+                        navigate(selected ? categoryPath(selected) : (id ? `/products/category/${id}` : '/products'));
+                    }}
                 />
             </div>
 

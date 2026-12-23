@@ -16,6 +16,7 @@ import { cartSignature, checkoutToken, clearCheckoutToken } from './clientToken.
 import CheckoutItems from './components/CheckoutItems.jsx';
 import OrderConfirmation from './components/OrderConfirmation.jsx';
 import UnavailableItems from './components/UnavailableItems.jsx';
+import { usePageTitle } from '../../hooks/usePageTitle.js';
 
 function orderFormData({ name, address, comment, file, token, total, promo, items }) {
     const body = new FormData();
@@ -39,6 +40,7 @@ function orderFormData({ name, address, comment, file, token, total, promo, item
 /** Order request form. Rendered inside RequireAuth, so `user` is always set. */
 export default function CheckoutPage() {
     const t = useI18n();
+    usePageTitle(t('checkout.title'), { indexable: false });
     const { user } = useAuth();
     const {
         items, unavailableIds: refreshUnavailable, promo, promoActive, promoNotice, total, removeItem, removePromoCode, clearPromoNotice, applyServerQuote, clear,

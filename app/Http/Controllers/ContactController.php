@@ -18,14 +18,7 @@ class ContactController extends Controller
             return response()->json(['status' => 'ok'], 201);
         }
 
-        $message = ContactMessage::query()->create([
-            'name' => trim($request->validated('name')),
-            'phone' => $request->phone(),
-            'email' => $request->validated('email') ?: null,
-            'message' => $request->validated('message'),
-            'handled' => false,
-            'ip' => $request->ip(),
-        ]);
+        $message = ContactMessage::query()->create($request->toAttributes());
 
         $notifier->notifyAfterResponse("ახალი შეტყობინება: {$message->name}, {$message->phone}");
 

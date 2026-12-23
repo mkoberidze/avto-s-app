@@ -42,4 +42,20 @@ class StorePromoCodeRequest extends FormRequest
             'brands.*' => ['required', 'string', 'max:120', 'distinct', Rule::in(Product::brandNames()->all())],
         ];
     }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function toAttributes(): array
+    {
+        $data = $this->validated();
+
+        return [
+            'code' => $data['code'],
+            'discount_percent' => $data['discount_percent'],
+            'applies_to' => $data['applies_to'],
+            'brands' => $data['applies_to'] === PromoCode::APPLIES_TO_BRANDS ? $data['brands'] : null,
+            ...PromoCode::windowFor((int) $data['duration_days']),
+        ];
+    }
 }

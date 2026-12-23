@@ -2,6 +2,7 @@ import { Suspense, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { ExternalLink, Menu, X } from 'lucide-react';
 import { useI18n } from '../../lib/i18n.js';
+import ScrollToTop from '../../ui/ScrollToTop.jsx';
 import Skeleton from '../../ui/Skeleton.jsx';
 import { useAuth } from '../auth/AuthContext.jsx';
 import RequireAuth from '../auth/RequireAuth.jsx';
@@ -76,6 +77,7 @@ function AdminShell() {
                 </header>
                 <main className="p-4 sm:p-7 xl:p-9">
                     <Suspense fallback={<Skeleton className="h-64 rounded-2xl" />}>
+                        <ScrollToTop />
                         <Outlet />
                     </Suspense>
                 </main>

@@ -43,6 +43,21 @@ class StoreContactMessageRequest extends FormRequest
         ];
     }
 
+    /**
+     * @return array<string, mixed>
+     */
+    public function toAttributes(): array
+    {
+        return [
+            'name' => trim($this->validated('name')),
+            'phone' => $this->phone(),
+            'email' => $this->validated('email') ?: null,
+            'message' => $this->validated('message'),
+            'handled' => false,
+            'ip' => $this->ip(),
+        ];
+    }
+
     public function phone(): string
     {
         return GeorgianPhone::normalize($this->validated('phone'));

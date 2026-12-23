@@ -140,7 +140,9 @@ export function CartProvider({ children }) {
             refreshNow();
             validatePromoCode();
         };
-        const interval = window.setInterval(validatePromoCode, PROMO_RECHECK_MS);
+        const interval = window.setInterval(() => {
+            if (document.visibilityState === 'visible') validatePromoCode();
+        }, PROMO_RECHECK_MS);
         window.addEventListener('focus', recheck);
         document.addEventListener('visibilitychange', recheck);
         return () => {

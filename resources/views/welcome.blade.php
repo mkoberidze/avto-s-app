@@ -4,8 +4,10 @@
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
 
-        <title>SENTRA</title>
+        @php($seo ??= new \App\Services\Seo\SeoPage(title: config('seo.site_name', 'SENTRA'), indexable: false))
+        <title>{{ $seo->title }}</title>
         <link rel="icon" href="{!! asset('favicon.ico') !!}" type="image/x-icon"/>
+        @include('seo.head', ['seo' => $seo])
 
         <!-- Styles / Scripts -->
         @viteReactRefresh
@@ -18,6 +20,8 @@
         @endif
     </head>
     <body class="bg-[#FDFDFC] text-[#1b1b18] min-h-screen">
-        <div id="react-root" class="min-h-screen"></div>
+        {{-- The snapshot is what crawlers read; React replaces it when it mounts. --}}
+        <div id="react-root" class="min-h-screen">@if ($seo->snapshot)@include('seo.snapshots.'.$seo->snapshot, $seo->snapshotData)@endif</div>
+        <script type="application/json" id="seo-data">{!! json_encode(['category_intros' => (object) ($categoryIntros ?? []), 'default_description' => (string) config('seo.home_description'), 'default_image' => $seo->image], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}</script>
     </body>
 </html>
