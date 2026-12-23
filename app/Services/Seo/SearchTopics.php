@@ -60,22 +60,30 @@ class SearchTopics
     }
 
     /**
-     * Category id => intro text, for every category with a topic (descendants
-     * included). The SPA shows the same intro as the server snapshot.
+     * Category id => intro text, for the categories a topic names (not their
+     * descendants, so the same paragraph is not repeated on every
+     * subcategory page). The SPA shows the same intro as the server snapshot.
      *
      * @return array<int, string>
      */
     public function introsByCategory(): array
     {
         $intros = [];
-        foreach (array_keys($this->parents()) as $categoryId) {
-            $topic = $this->forCategory($categoryId);
-            if ($topic !== null && ($topic['intro'] ?? '') !== '') {
+        foreach ($this->topicsByCategory() as $categoryId => $topic) {
+            if (($topic['intro'] ?? '') !== '') {
                 $intros[$categoryId] = $topic['intro'];
             }
         }
 
         return $intros;
+    }
+
+    /**
+     * The intro of a category a topic names itself, or ''.
+     */
+    public function introFor(int $categoryId): string
+    {
+        return (string) ($this->topicsByCategory()[$categoryId]['intro'] ?? '');
     }
 
     /**

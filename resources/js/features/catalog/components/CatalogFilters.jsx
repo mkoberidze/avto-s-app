@@ -51,6 +51,7 @@ export default function CatalogFilters({ categories, categoryId, brands, filters
                 />
             </div>
 
+            {brands.length ? (
             <fieldset>
                 <legend className="filter-title">{t('catalog.brands')}</legend>
                 <div className="space-y-2.5">
@@ -73,6 +74,7 @@ export default function CatalogFilters({ categories, categoryId, brands, filters
                     </button>
                 ) : null}
             </fieldset>
+            ) : null}
 
             <form onSubmit={(e) => { e.preventDefault(); onChange({ min_price: min, max_price: max }); }}>
                 <h3 className="filter-title">{t('catalog.price')}</h3>

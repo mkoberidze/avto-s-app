@@ -13,26 +13,33 @@ use Illuminate\Support\Str;
 class StructuredData
 {
     /**
+     * The business. A Store (a LocalBusiness) only when the settings hold a
+     * real street address; without one it is a plain Organization, so the
+     * markup never claims an address the shop has not given.
+     *
      * @param  array<string, mixed>  $settings
      * @return array<string, mixed>
      */
-    public function store(array $settings): array
+    public function organization(array $settings): array
     {
+        $address = trim((string) ($settings['address'] ?? ''));
         $store = [
             '@context' => 'https://schema.org',
-            '@type' => 'Store',
-            '@id' => url('/').'#store',
+            '@type' => $address !== '' ? 'Store' : 'Organization',
+            '@id' => self::organizationId(),
             'name' => $this->storeName($settings),
             'url' => url('/'),
             'areaServed' => ['@type' => 'Country', 'name' => 'Georgia'],
-            'address' => [
+        ];
+        if ($address !== '') {
+            $store['address'] = [
                 '@type' => 'PostalAddress',
-                'streetAddress' => (string) ($settings['address'] ?? ''),
+                'streetAddress' => $address,
                 'addressLocality' => 'Tbilisi',
                 'addressCountry' => 'GE',
-            ],
-            'currenciesAccepted' => 'GEL',
-        ];
+            ];
+            $store['currenciesAccepted'] = 'GEL';
+        }
         if (! empty($settings['logo_url'])) {
             $store['logo'] = $store['image'] = (string) $settings['logo_url'];
         }
@@ -44,6 +51,11 @@ class StructuredData
         }
 
         return $store;
+    }
+
+    public static function organizationId(): string
+    {
+        return url('/').'#organization';
     }
 
     /**
@@ -58,6 +70,7 @@ class StructuredData
             'name' => $this->storeName($settings),
             'url' => url('/'),
             'inLanguage' => 'ka',
+            'publisher' => ['@id' => self::organizationId()],
             'potentialAction' => [
                 '@type' => 'SearchAction',
                 'target' => ['@type' => 'EntryPoint', 'urlTemplate' => url('/products').'?q={search_term_string}'],
@@ -70,12 +83,12 @@ class StructuredData
      * @param  array<string, mixed>  $pricing  BrandPromotions::pricing()
      * @return array<string, mixed>
      */
-    public function product(Product $product, array $pricing, string $description): array
+    public function product(Product $product, array $pricing, string $description, ?string $name = null, ?string $category = null): array
     {
         $data = [
             '@context' => 'https://schema.org',
             '@type' => 'Product',
-            'name' => Str::squish((string) $product->name_ka),
+            'name' => $name ?? Str::squish((string) $product->name_ka),
             'url' => url(CatalogPaths::product($product)),
             'sku' => (string) $product->product_code,
             'image' => array_values(array_filter($product->imageList(), 'is_string')),
@@ -83,8 +96,23 @@ class StructuredData
         if ($description !== '') {
             $data['description'] = $description;
         }
-        if ((string) $product->brand !== '') {
+        if ((string) $product->brand !== '' && ! BrandPages::ignored($product->brand)) {
             $data['brand'] = ['@type' => 'Brand', 'name' => (string) $product->brand];
+        }
+        if ($category !== null && trim($category) !== '') {
+            $data['category'] = Str::squish($category);
+        }
+        // The feed's spec table, as is (the brand is already above).
+        $properties = [];
+        foreach ((array) ($product->features ?? []) as $label => $value) {
+            $label = Str::squish((string) $label);
+            $value = is_scalar($value) ? Str::squish((string) $value) : '';
+            if ($label !== '' && $value !== '' && $label !== 'ბრენდი') {
+                $properties[] = ['@type' => 'PropertyValue', 'name' => $label, 'value' => $value];
+            }
+        }
+        if ($properties) {
+            $data['additionalProperty'] = $properties;
         }
         // "Price on request" products have no price to offer.
         if ($product->isPriced()) {
@@ -95,7 +123,7 @@ class StructuredData
                 'price' => number_format((float) $pricing['price'], 2, '.', ''),
                 'availability' => $product->in_stock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
                 'itemCondition' => 'https://schema.org/NewCondition',
-                'seller' => ['@id' => url('/').'#store'],
+                'seller' => ['@id' => self::organizationId()],
             ];
             if (isset($pricing['promotion_ends_at'])) {
                 $offer['priceValidUntil'] = substr((string) $pricing['promotion_ends_at'], 0, 10);

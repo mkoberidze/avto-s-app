@@ -22,6 +22,7 @@ export default function Footer() {
                         <Link className="block hover:text-white" to="/about">{t('nav.about')}</Link>
                         <Link className="block hover:text-white" to="/contact">{t('nav.contact')}</Link>
                         <Link className="block hover:text-white" to="/products">{t('nav.catalog')}</Link>
+                        <Link className="block hover:text-white" to="/brands">{t('nav.brands')}</Link>
                     </div>
                 </nav>
                 <div>

@@ -9,16 +9,18 @@ use Illuminate\Support\Facades\Cache;
 use XMLWriter;
 
 /**
- * XML sitemaps: an index plus pages, categories and products (with images).
+ * XML sitemaps: an index plus pages, categories, brands and products (with images).
  * Each is cached for an hour, the same rhythm as the hourly catalog sync.
  */
 class Sitemap
 {
-    public const SECTIONS = ['pages', 'categories', 'products'];
+    public const SECTIONS = ['pages', 'categories', 'brands', 'products'];
 
     private const CACHE_SECONDS = 3600;
 
     private const IMAGES_PER_PRODUCT = 5;
+
+    public function __construct(private readonly BrandPages $brands) {}
 
     public function index(): string
     {
@@ -43,6 +45,7 @@ class Sitemap
         return Cache::remember("seo.sitemap.{$section}", self::CACHE_SECONDS, fn () => match ($section) {
             'pages' => $this->pages(),
             'categories' => $this->categories(),
+            'brands' => $this->brandPages(),
             'products' => $this->products(),
         });
     }
@@ -50,7 +53,7 @@ class Sitemap
     private function pages(): string
     {
         $xml = $this->start('urlset');
-        foreach (['/', '/products', '/about', '/contact'] as $path) {
+        foreach (['/', '/products', '/brands', '/about', '/contact'] as $path) {
             $this->url($xml, url($path));
         }
 
@@ -64,6 +67,16 @@ class Sitemap
         Category::query()->where('is_hidden', false)->navigationOrder()->get()
             ->filter(fn (Category $category) => ($counts[$category->id] ?? 0) > 0)
             ->each(fn (Category $category) => $this->url($xml, url(CatalogPaths::category($category)), $category->synced_at?->toDateString()));
+
+        return $this->finish($xml);
+    }
+
+    private function brandPages(): string
+    {
+        $xml = $this->start('urlset');
+        foreach ($this->brands->all() as $brand) {
+            $this->url($xml, url(BrandPages::path($brand['slug'])));
+        }
 
         return $this->finish($xml);
     }

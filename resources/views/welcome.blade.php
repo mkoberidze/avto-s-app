@@ -22,6 +22,6 @@
     <body class="bg-[#FDFDFC] text-[#1b1b18] min-h-screen">
         {{-- The snapshot is what crawlers read; React replaces it when it mounts. --}}
         <div id="react-root" class="min-h-screen">@if ($seo->snapshot)@include('seo.snapshots.'.$seo->snapshot, $seo->snapshotData)@endif</div>
-        <script type="application/json" id="seo-data">{!! json_encode(['category_intros' => (object) ($categoryIntros ?? []), 'default_description' => (string) config('seo.home_description'), 'default_image' => $seo->image], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}</script>
+        <script type="application/json" id="seo-data">{!! json_encode(['category_intros' => (object) ($categoryIntros ?? []), 'default_description' => (string) config('seo.home_description'), 'default_image' => $seo->image, 'ignored_brands' => array_values((array) config('seo.ignored_brands', []))], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}</script>
     </body>
 </html>

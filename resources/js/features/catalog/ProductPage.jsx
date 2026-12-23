@@ -6,6 +6,7 @@ import { errorStatus } from '../../api/http.js';
 import { useAsync } from '../../hooks/useAsync.js';
 import { usePageMeta } from '../../hooks/usePageTitle.js';
 import { useI18n } from '../../lib/i18n.js';
+import { ignoredBrands } from '../../lib/seoData.js';
 import Button from '../../ui/Button.jsx';
 import EmptyState from '../../ui/EmptyState.jsx';
 import QuantityStepper from '../../ui/QuantityStepper.jsx';
@@ -15,13 +16,13 @@ import { clampQuantity } from '../cart/cartStorage.js';
 import NotFoundPage from '../storefront/pages/NotFoundPage.jsx';
 import { useStorefrontData } from '../storefront/StorefrontDataContext.jsx';
 import { categoryChain } from './categories.js';
-import { categoryPath, idFromParam, productPath } from './paths.js';
+import { brandPath, brandSlug, categoryPath, idFromParam, productPath } from './paths.js';
 import ProductCard from './components/ProductCard.jsx';
 import ProductGallery from './components/ProductGallery.jsx';
 import ProductPrice from './components/ProductPrice.jsx';
 import ProductSkeleton from './components/ProductSkeleton.jsx';
 import StockBadge from './components/StockBadge.jsx';
-import { isPurchasable } from './product.js';
+import { displayName, isPurchasable } from './product.js';
 
 const RELATED_COUNT = 4;
 const TABS = [['description', 'product.description'], ['specifications', 'product.specs']];
@@ -47,22 +48,31 @@ function addButtonLabel(product, t) {
 }
 
 /** Head tags and Product JSON-LD, the same fields the server renders (App\Services\Seo). */
+/** The brand when the product name does not already say it (as in the server title). */
+function brandSuffix(name, brand) {
+    if (!brand || !brandSlug(brand, ignoredBrands())) return '';
+    return name.toLowerCase().includes(brand.toLowerCase()) ? '' : brand;
+}
+
 function productMeta(product) {
     if (!product) return { title: null };
     const url = `${window.location.origin}${productPath(product)}`;
+    const name = displayName(product.name);
+    const brand = brandSuffix(name, product.brand);
     const price = product.price_on_request ? null : Number(product.price).toFixed(2);
-    const facts = [product.name, product.brand, product.product_code ? `კოდი ${product.product_code}` : ''].filter(Boolean).join(', ');
-    const priceText = price ? `ფასი ${price} ₾.` : 'ფასი მოთხოვნით.';
-    const description = `${facts}. ${priceText} ${product.in_stock ? 'მარაგშია.' : 'არ არის მარაგში.'} ${product.short_description || ''}`.trim().slice(0, 160);
+    const priceText = price ? `ფასი ${price} ₾` : 'ფასი მოთხოვნით';
+    const line = `${name}${brand ? `, ${brand}` : ''}. კოდი ${product.product_code}. ${priceText}, ${product.in_stock ? 'მარაგშია.' : 'არ არის მარაგში.'}`;
+    const text = `${line} ${product.short_description || 'შეკვეთა SENTRA-ზე, მიწოდება საქართველოში.'}`.replace(/\s+/g, ' ').trim();
+    const description = text.length > 160 ? `${text.slice(0, 159)}…` : text;
     const schema = {
         '@context': 'https://schema.org',
         '@type': 'Product',
-        name: product.name,
+        name,
         url,
         sku: product.product_code || undefined,
         image: product.images || [],
         description: product.short_description || undefined,
-        brand: product.brand ? { '@type': 'Brand', name: product.brand } : undefined,
+        brand: product.brand && brandSlug(product.brand, ignoredBrands()) ? { '@type': 'Brand', name: product.brand } : undefined,
         offers: price ? {
             '@type': 'Offer',
             url,
@@ -72,7 +82,7 @@ function productMeta(product) {
             itemCondition: 'https://schema.org/NewCondition',
         } : undefined,
     };
-    return { title: product.name, description, image: product.images?.[0], type: 'product', jsonLd: [schema] };
+    return { title: brand ? `${name} | ${brand}` : name, description, image: product.images?.[0], type: 'product', jsonLd: [schema] };
 }
 
 export default function ProductPage() {
@@ -129,6 +139,9 @@ function ProductDetails({ id }) {
     if (productRequest.loading || !product) return <ProductPageSkeleton />;
 
     const images = product.images || [];
+    const name = displayName(product.name);
+    const productBrandSlug = brandSlug(product.brand, ignoredBrands());
+    const category = crumbs[crumbs.length - 1];
     const features = product.features && typeof product.features === 'object' ? Object.entries(product.features) : [];
     const purchasable = isPurchasable(product);
 
@@ -145,15 +158,18 @@ function ProductDetails({ id }) {
                     </span>
                 ))}
                 <ChevronRight size={13} aria-hidden="true" />
-                <span aria-current="page" className="truncate text-navy">{product.name}</span>
+                <span aria-current="page" className="truncate text-navy">{name}</span>
             </nav>
             <div className="grid gap-8 lg:grid-cols-2 lg:gap-14">
-                <ProductGallery images={images} name={product.name} />
+                <ProductGallery images={images} name={name} />
                 <div className="py-2">
-                    {product.brand ? <span className="text-xs font-bold uppercase tracking-wider text-accent">{product.brand}</span> : null}
-                    <h1 className="mt-3 break-words text-3xl font-black leading-tight text-navy sm:text-4xl">{product.name}</h1>
+                    {productBrandSlug ? (
+                        <Link to={brandPath(productBrandSlug)} className="text-xs font-bold uppercase tracking-wider text-accent hover:underline">{product.brand}</Link>
+                    ) : product.brand ? <span className="text-xs font-bold uppercase tracking-wider text-accent">{product.brand}</span> : null}
+                    <h1 className="mt-3 break-words text-3xl font-black leading-tight text-navy sm:text-4xl">{name}</h1>
                     <div className="mt-4 flex flex-wrap items-center gap-4 text-sm text-muted">
                         <span>{t('product.code')}: <strong className="text-navy">{product.product_code}</strong></span>
+                        {category ? <Link to={categoryPath(category)} className="hover:text-accent">{category.name}</Link> : null}
                         <StockBadge product={product} />
                     </div>
                     <div className="my-7 border-y border-line py-6">

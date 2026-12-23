@@ -20,7 +20,7 @@ export default function ProductGallery({ images, name }) {
     return (
         <div>
             <button type="button" aria-label={t('product.zoom')} disabled={!current} onClick={() => setZoom(true)} className="group block aspect-square w-full overflow-hidden rounded-xl border border-line bg-surface">
-                <ProductImage src={current} alt={name} className="h-full w-full object-cover transition duration-500 group-hover:scale-105" />
+                <ProductImage src={current} alt={active ? `${name} — ფოტო ${active + 1}` : name} priority className="h-full w-full object-cover transition duration-500 group-hover:scale-105" />
             </button>
             {images.length > 1 ? (
                 <div className="mt-3 flex gap-3 overflow-x-auto">
@@ -33,7 +33,7 @@ export default function ProductGallery({ images, name }) {
                             onClick={() => setActive(i)}
                             className={`size-20 shrink-0 overflow-hidden rounded-lg border-2 bg-surface ${i === active ? 'border-accent' : 'border-transparent'}`}
                         >
-                            <img src={src} alt="" className="h-full w-full object-cover" />
+                            <img src={src} alt={`${name} — ფოტო ${i + 1}`} loading="lazy" decoding="async" width="80" height="80" className="h-full w-full object-cover" />
                         </button>
                     ))}
                 </div>

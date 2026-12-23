@@ -3,6 +3,7 @@ import { createBrowserRouter, Navigate } from 'react-router-dom';
 import RequireAuth from '../features/auth/RequireAuth.jsx';
 import LoginPage from '../features/auth/LoginPage.jsx';
 import CartPage from '../features/cart/CartPage.jsx';
+import BrandsPage from '../features/catalog/BrandsPage.jsx';
 import CatalogPage from '../features/catalog/CatalogPage.jsx';
 import ProductPage from '../features/catalog/ProductPage.jsx';
 import PromoCodeLanding from '../features/promo/PromoCodeLanding.jsx';
@@ -56,6 +57,8 @@ export const routes = [
             { path: '/products', element: <CatalogPage /> },
             { path: '/products/category/:id', element: <CatalogPage /> },
             { path: '/products/:id', element: <ProductPage /> },
+            { path: '/brands', element: <BrandsPage /> },
+            { path: '/brands/:brand', element: <CatalogPage /> },
             { path: '/cart', element: <CartPage /> },
             { path: '/checkout', element: signedIn(<CheckoutPage />) },
             { path: '/login', element: <LoginPage /> },

@@ -31,3 +31,15 @@ export function idFromParam(param) {
     const match = /^(\d+)(?:-[a-z0-9-]*)?$/.exec(String(param ?? ''));
     return match ? match[1] : null;
 }
+
+/**
+ * Slug of a brand's page (/brands/{slug}), or null when the brand has none.
+ * Mirrors App\Services\Seo\BrandPages::slugFor.
+ */
+export function brandSlug(name, ignored = []) {
+    const brand = String(name ?? '').trim();
+    if (!brand || ignored.includes(brand.toLowerCase())) return null;
+    return slugify(brand) || null;
+}
+
+export const brandPath = (slug) => `/brands/${slug}`;

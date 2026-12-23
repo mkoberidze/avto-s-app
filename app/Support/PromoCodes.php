@@ -13,6 +13,7 @@ class PromoCodes
         'account',
         'admin',
         'api',
+        'brands',
         'build',
         'cart',
         'checkout',

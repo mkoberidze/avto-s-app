@@ -22,3 +22,12 @@ export function stockLevel(product) {
     if (!product?.in_stock) return 'out';
     return product.stock_level === '*' ? 'low' : 'in';
 }
+
+/**
+ * A feed product name made readable: "კამერა,IP,Hikvision,DS-2CD2043G2-I,"
+ * becomes "კამერა, IP, Hikvision, DS-2CD2043G2-I". Mirrors
+ * App\Services\Seo\PageResolver::productName.
+ */
+export function displayName(name) {
+    return String(name ?? '').replace(/\s*,\s*/g, ', ').replace(/\s+/g, ' ').trim().replace(/^[\s,;]+|[\s,;]+$/g, '');
+}

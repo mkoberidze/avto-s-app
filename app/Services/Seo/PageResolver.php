@@ -25,8 +25,19 @@ class PageResolver
 
     private const DESCRIPTION_LENGTH = 160;
 
+    private const TITLE_NAME_LENGTH = 70;
+
+    private const LISTING_BRANDS = 12;
+
     /** Signed-in or transactional pages: rendered by the SPA, never indexed. */
     private const PRIVATE_PATHS = ['cart', 'checkout', 'login', 'account'];
+
+    /**
+     * Query parameters of the catalog's search, filters and sort. A listing
+     * with any of them is a variant of the clean URL: noindex, and the
+     * canonical points to the clean URL.
+     */
+    private const FILTER_PARAMS = ['q', 'sort', 'brand', 'min_price', 'max_price', 'in_stock', 'page', 'per_page'];
 
     /** @var array<string, mixed>|null */
     private ?array $settings = null;
@@ -40,6 +51,7 @@ class PageResolver
     public function __construct(
         private readonly StructuredData $schema,
         private readonly SearchTopics $topics,
+        private readonly BrandPages $brands,
     ) {}
 
     public function resolve(Request $request): SeoPage
@@ -50,8 +62,10 @@ class PageResolver
         return match (true) {
             $segments === [] => $this->home(),
             $segments === ['products'] => $this->catalog($request),
-            count($segments) === 3 && $segments[0] === 'products' && $segments[1] === 'category' => $this->category($segments[2]),
+            count($segments) === 3 && $segments[0] === 'products' && $segments[1] === 'category' => $this->category($segments[2], $request),
             count($segments) === 2 && $segments[0] === 'products' => $this->product($segments[1]),
+            $segments === ['brands'] => $this->brandIndex($request),
+            count($segments) === 2 && $segments[0] === 'brands' => $this->brand($segments[1], $request),
             $segments === ['about'], $segments === ['contact'] => $this->staticPage($segments[0]),
             $segments === ['services'], $segments[0] === 'forms' => SeoPage::redirect('/'),
             $segments[0] === 'admin', count($segments) === 1 && in_array($segments[0], self::PRIVATE_PATHS, true) => $this->privatePage(),
@@ -87,11 +101,12 @@ class PageResolver
             description: (string) config('seo.home_description'),
             canonical: url('/'),
             image: $this->logo(),
-            jsonLd: [$this->schema->store($settings), $this->schema->website($settings)],
+            jsonLd: [$this->schema->organization($settings), $this->schema->website($settings)],
             snapshot: 'home',
             snapshotData: [
                 'heading' => (string) config('seo.home_description'),
                 'categories' => $this->rootCategories(),
+                'brands' => $this->brandLinks(array_slice($this->brands->all(), 0, self::LISTING_BRANDS)),
                 'products' => $this->productCards($this->visibleProducts()->limit(self::LIST_LIMIT / 2)->get()),
             ],
         );
@@ -99,27 +114,26 @@ class PageResolver
 
     private function catalog(Request $request): SeoPage
     {
-        $searching = trim((string) $request->query('q', '')) !== '';
-
         return new SeoPage(
             title: (string) config('seo.catalog_title'),
             description: (string) config('seo.catalog_description'),
             canonical: url('/products'),
             image: $this->logo(),
-            // Search result pages are thin duplicates of the catalog.
-            indexable: ! $searching,
+            // Search, filter and sort variants are thin duplicates of the catalog.
+            indexable: ! $this->filtered($request),
             snapshot: 'listing',
             snapshotData: [
                 'heading' => 'პროდუქციის კატალოგი',
                 'intro' => (string) config('seo.catalog_description'),
                 'crumbs' => $this->crumbs([]),
                 'categories' => $this->rootCategories(),
+                'brands' => $this->brandLinks(array_slice($this->brands->all(), 0, self::LISTING_BRANDS)),
                 'products' => $this->productCards($this->visibleProducts()->limit(self::LIST_LIMIT)->get()),
             ],
         );
     }
 
-    private function category(string $segment): SeoPage
+    private function category(string $segment, Request $request): SeoPage
     {
         $id = CatalogPaths::idFromSegment($segment);
         $category = $id === null ? null : $this->categories()->firstWhere('id', $id);
@@ -134,26 +148,36 @@ class PageResolver
 
         $topic = $this->topics->forCategory((int) $category->id);
         $count = $this->counts()[$category->id];
-        $intro = $topic['intro'] ?? '';
+        $categoryIds = Category::descendantIds((int) $category->id);
+        // Only the topic's own category shows its paragraph; subcategories
+        // get a description of their own (name, count, brands).
+        $intro = $this->topics->introFor((int) $category->id);
         $chain = $this->categoryChain((int) $category->id);
         $crumbs = $this->crumbs($chain);
+        $brands = $this->brandsIn($categoryIds);
         $products = $this->visibleProducts()
-            ->whereIn('category_id', Category::descendantIds((int) $category->id))
+            ->whereIn('category_id', $categoryIds)
             ->limit(self::LIST_LIMIT)
             ->get();
 
+        $name = Str::squish((string) $category->name_ka);
+        $summary = "{$name}: {$count} პროდუქტი ფასებით".($brands ? ' — '.implode(', ', array_slice(array_column($brands, 'name'), 0, 4)) : '').'.';
+        $label = (string) ($topic['label'] ?? '');
+
         return new SeoPage(
-            title: $this->title($category->name_ka, $topic['label'] ?? null),
-            description: $this->clip(trim($intro.' '.$category->name_ka.": {$count} პროდუქტი ფასებით, მიწოდება საქართველოში.")),
+            title: $this->title($this->related($name, $label) ? $name : trim($name.' — '.$label, ' —')),
+            description: $this->clip($summary.' '.($intro !== '' ? $intro : ($topic['intro'] ?? 'მიწოდება საქართველოში.'))),
             canonical: url($path),
             image: $this->firstImage($products) ?? $this->logo(),
+            indexable: ! $this->filtered($request),
             jsonLd: [$this->schema->breadcrumbs($crumbs)],
             snapshot: 'listing',
             snapshotData: [
-                'heading' => $category->name_ka,
-                'intro' => $intro,
+                'heading' => $name,
+                'intro' => $intro !== '' ? $intro : $summary,
                 'crumbs' => $crumbs,
                 'categories' => $this->childCategories((int) $category->id),
+                'brands' => $this->brandLinks($brands),
                 'products' => $this->productCards($products),
             ],
         );
@@ -173,26 +197,33 @@ class PageResolver
         }
 
         $pricing = BrandPromotions::pricing($product);
-        $topic = $this->topics->forCategory($product->category_id === null ? null : (int) $product->category_id);
         $summary = Product::plainText($product->short_description_ka) ?: Product::plainText($product->description_ka);
-        $crumbs = $this->crumbs($this->categoryChain($product->category_id === null ? null : (int) $product->category_id), $product);
+        $chain = $this->categoryChain($product->category_id === null ? null : (int) $product->category_id);
+        $crumbs = $this->crumbs($chain, $product);
         $description = (string) ($product->description_ka ?? '');
+        $name = self::productName($product->name_ka);
+        $brandSlug = BrandPages::slugFor($product->brand);
+        $category = $chain === [] ? null : end($chain);
 
         return new SeoPage(
-            title: $this->title($product->name_ka, $topic['label'] ?? $product->brand),
-            description: $this->clip($this->productDescription($product, $pricing, $summary)),
+            title: $this->title($this->shorten($name, self::TITLE_NAME_LENGTH), $this->brandSuffix($name, $product->brand)),
+            description: $this->clip($this->productDescription($product, $name, $pricing, $summary)),
             canonical: url($path),
             image: $product->imageList()[0] ?? $this->logo(),
             jsonLd: [
-                $this->schema->product($product, $pricing, $this->clip($summary, 500)),
+                $this->schema->product($product, $pricing, $this->clip($summary, 500), $name, $category?->name_ka),
                 $this->schema->breadcrumbs($crumbs),
             ],
             snapshot: 'product',
             snapshotData: [
                 'product' => $product,
+                'name' => $name,
                 'price' => $this->priceText($product, $pricing),
                 'summary' => $summary,
                 'description' => $description === '' ? '' : (string) Purifier::clean($description),
+                'specs' => $this->specs($product),
+                'brand' => $brandSlug === null ? null : ['name' => (string) $product->brand, 'url' => BrandPages::path($brandSlug)],
+                'category' => $category ? ['name' => (string) $category->name_ka, 'url' => CatalogPaths::category($category)] : null,
                 'crumbs' => $crumbs,
             ],
             ogType: 'product',
@@ -206,8 +237,189 @@ class PageResolver
             description: (string) config("seo.pages.{$key}.description"),
             canonical: url($key),
             image: $this->logo(),
-            jsonLd: [$this->schema->store($this->settings())],
+            jsonLd: [$this->schema->organization($this->settings())],
         );
+    }
+
+    private function brandIndex(Request $request): SeoPage
+    {
+        $brands = $this->brands->all();
+        $crumbs = $this->brandCrumbs();
+
+        return new SeoPage(
+            title: $this->title((string) config('seo.brands_title')),
+            description: (string) config('seo.brands_description'),
+            canonical: url('/brands'),
+            image: $this->logo(),
+            indexable: ! $this->filtered($request),
+            jsonLd: [$this->schema->breadcrumbs($crumbs)],
+            snapshot: 'listing',
+            snapshotData: [
+                'heading' => 'ბრენდები',
+                'intro' => (string) config('seo.brands_description'),
+                'crumbs' => $crumbs,
+                'categories' => [],
+                'brands' => $this->brandLinks($brands, withCount: true),
+                'products' => [],
+            ],
+        );
+    }
+
+    private function brand(string $slug, Request $request): SeoPage
+    {
+        $brand = $this->brands->find($slug);
+        if ($brand === null) {
+            // A brand name typed into the URL ("/brands/HikVision") moves to its slug.
+            $canonical = BrandPages::slugFor(urldecode($slug));
+
+            return $canonical !== null && $canonical !== $slug && $this->brands->find($canonical) !== null
+                ? SeoPage::redirect(BrandPages::path($canonical))
+                : $this->notFound();
+        }
+
+        $products = $this->visibleProducts()->whereIn('brand', $brand['names'])->limit(self::LIST_LIMIT)->get();
+        $topCategories = $this->brandCategories($brand['names']);
+        $categoryNames = array_column(array_slice($topCategories, 0, 3), 'name');
+        $crumbs = $this->brandCrumbs($brand);
+        $intro = "{$brand['name']} SENTRA-ზე: {$brand['count']} პროდუქტი".($categoryNames ? ' — '.implode(', ', $categoryNames) : '').'. ფასები ლარში, მიწოდება საქართველოში.';
+
+        return new SeoPage(
+            title: $this->title($brand['name'].($categoryNames ? ' — '.implode(', ', array_slice($categoryNames, 0, 2)) : ' — პროდუქცია და ფასები')),
+            description: $this->clip($intro),
+            canonical: url(BrandPages::path($brand['slug'])),
+            image: $this->firstImage($products) ?? $this->logo(),
+            indexable: ! $this->filtered($request),
+            jsonLd: [$this->schema->breadcrumbs($crumbs)],
+            snapshot: 'listing',
+            snapshotData: [
+                'heading' => $brand['name'],
+                'intro' => $intro,
+                'crumbs' => $crumbs,
+                'categories' => $topCategories,
+                'brands' => [],
+                'products' => $this->productCards($products),
+            ],
+        );
+    }
+
+    /**
+     * @param  array{name: string, slug: string}|null  $brand
+     * @return list<array{name: string, url: string}>
+     */
+    private function brandCrumbs(?array $brand = null): array
+    {
+        $crumbs = [
+            ['name' => 'მთავარი', 'url' => url('/')],
+            ['name' => 'ბრენდები', 'url' => url('/brands')],
+        ];
+        if ($brand) {
+            $crumbs[] = ['name' => $brand['name'], 'url' => url(BrandPages::path($brand['slug']))];
+        }
+
+        return $crumbs;
+    }
+
+    /**
+     * The categories a brand's visible products are in, most products first.
+     *
+     * @param  list<string>  $names
+     * @return list<array{name: string, url: string}>
+     */
+    private function brandCategories(array $names): array
+    {
+        $counts = Product::query()->visible()->whereIn('brand', $names)->whereNotNull('category_id')
+            ->selectRaw('category_id, count(*) as aggregate')
+            ->groupBy('category_id')
+            ->orderByDesc('aggregate')
+            ->toBase()
+            ->pluck('aggregate', 'category_id');
+
+        $byId = $this->categories()->keyBy('id');
+        $links = [];
+        foreach ($counts as $categoryId => $count) {
+            $category = $byId->get((int) $categoryId);
+            if ($category && ! $category->is_hidden && count($links) < self::LISTING_BRANDS) {
+                $links[] = ['name' => Str::squish((string) $category->name_ka), 'url' => CatalogPaths::category($category)];
+            }
+        }
+
+        return $links;
+    }
+
+    /**
+     * Brands with a page among the visible products of these categories,
+     * most products first.
+     *
+     * @param  list<int>  $categoryIds
+     * @return list<array{slug: string, name: string, names: list<string>, count: int}>
+     */
+    private function brandsIn(array $categoryIds): array
+    {
+        $counts = Product::query()->visible()->branded()->whereIn('category_id', $categoryIds)
+            ->selectRaw('brand, count(*) as aggregate')
+            ->groupBy('brand')
+            ->toBase()
+            ->pluck('aggregate', 'brand');
+
+        $brands = [];
+        foreach ($counts as $name => $count) {
+            $slug = BrandPages::slugFor((string) $name);
+            if ($slug !== null && ($brand = $this->brands->find($slug))) {
+                $brands[$slug] ??= [...$brand, 'count' => 0];
+                $brands[$slug]['count'] += (int) $count;
+            }
+        }
+        usort($brands, fn (array $a, array $b) => [$b['count'], $a['name']] <=> [$a['count'], $b['name']]);
+
+        return array_slice($brands, 0, self::LISTING_BRANDS);
+    }
+
+    /**
+     * @param  iterable<array{slug: string, name: string, count: int}>  $brands
+     * @return list<array{name: string, url: string}>
+     */
+    private function brandLinks(iterable $brands, bool $withCount = false): array
+    {
+        $links = [];
+        foreach ($brands as $brand) {
+            $links[] = [
+                'name' => $withCount ? "{$brand['name']} ({$brand['count']})" : $brand['name'],
+                'url' => BrandPages::path($brand['slug']),
+            ];
+        }
+
+        return $links;
+    }
+
+    /**
+     * The feed's features as label/value rows (the "მახასიათებლები" table).
+     *
+     * @return list<array{label: string, value: string}>
+     */
+    private function specs(Product $product): array
+    {
+        $rows = [];
+        foreach ((array) ($product->features ?? []) as $label => $value) {
+            $value = is_scalar($value) ? Str::squish((string) $value) : '';
+            $label = Str::squish((string) $label);
+            if ($label !== '' && $value !== '') {
+                $rows[] = ['label' => $label, 'value' => $value];
+            }
+        }
+
+        return $rows;
+    }
+
+    private function filtered(Request $request): bool
+    {
+        foreach (self::FILTER_PARAMS as $param) {
+            $value = $request->query($param);
+            if (is_array($value) ? array_filter($value, fn ($v) => $v !== null && $v !== '') !== [] : trim((string) $value) !== '') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function privatePage(): SeoPage
@@ -246,7 +458,7 @@ class PageResolver
             $crumbs[] = ['name' => (string) $category->name_ka, 'url' => url(CatalogPaths::category($category))];
         }
         if ($product) {
-            $crumbs[] = ['name' => (string) $product->name_ka, 'url' => url(CatalogPaths::product($product))];
+            $crumbs[] = ['name' => self::productName($product->name_ka), 'url' => url(CatalogPaths::product($product))];
         }
 
         return $crumbs;
@@ -255,17 +467,60 @@ class PageResolver
     /**
      * @param  array<string, mixed>  $pricing
      */
-    private function productDescription(Product $product, array $pricing, string $summary): string
+    private function productDescription(Product $product, string $name, array $pricing, string $summary): string
     {
-        $parts = [(string) $product->name_ka];
-        if ((string) $product->brand !== '') {
-            $parts[] = $product->brand;
-        }
-        $parts[] = 'კოდი '.$product->product_code;
-        $line = implode(', ', $parts).'. '.$this->priceText($product, $pricing).'.';
-        $line .= $product->in_stock ? ' მარაგშია.' : ' არ არის მარაგში.';
+        $brand = $this->brandSuffix($name, $product->brand);
+        $line = $name.($brand !== null ? ', '.$brand : '').'. კოდი '.$product->product_code.'. ';
+        $line .= $this->priceText($product, $pricing).($product->in_stock ? ', მარაგშია.' : ', არ არის მარაგში.');
 
-        return trim($line.' '.$summary);
+        return trim($line.' '.($summary !== '' ? $summary : 'შეკვეთა SENTRA-ზე, მიწოდება საქართველოში.'));
+    }
+
+    /**
+     * A feed product name made readable: "კამერა,IP,Hikvision,DS-2CD2043G2-I,"
+     * becomes "კამერა, IP, Hikvision, DS-2CD2043G2-I".
+     */
+    public static function productName(?string $name): string
+    {
+        $name = preg_replace('/\s*,\s*/u', ', ', (string) $name) ?? (string) $name;
+
+        return trim(Str::squish($name), ' ,;');
+    }
+
+    /**
+     * The brand, when the product name does not already say it.
+     */
+    private function brandSuffix(string $name, ?string $brand): ?string
+    {
+        $brand = Str::squish((string) $brand);
+        if ($brand === '' || BrandPages::ignored($brand) || mb_stripos($name, $brand) !== false) {
+            return null;
+        }
+
+        return $brand;
+    }
+
+    /**
+     * Whether one text contains the other (case-insensitive), e.g. a category
+     * name and its topic label.
+     */
+    private function related(string $a, string $b): bool
+    {
+        return $a === '' || $b === '' || mb_stripos($a, $b) !== false || mb_stripos($b, $a) !== false;
+    }
+
+    /**
+     * Cut at a word or comma boundary, without an ellipsis (titles).
+     */
+    private function shorten(string $text, int $length): string
+    {
+        if (mb_strlen($text) <= $length) {
+            return $text;
+        }
+        $cut = mb_substr($text, 0, $length);
+        $space = mb_strrpos($cut, ' ');
+
+        return rtrim($space !== false && $space > $length / 2 ? mb_substr($cut, 0, $space) : $cut, ' ,;-–—/');
     }
 
     /**
@@ -280,7 +535,7 @@ class PageResolver
         return 'ფასი '.number_format((float) $pricing['price'], 2, '.', '').' ₾';
     }
 
-    private function title(?string $name, ?string $suffix): string
+    private function title(?string $name, ?string $suffix = null): string
     {
         $parts = array_filter(array_map(Str::squish(...), [(string) $name, (string) $suffix, (string) config('seo.site_name')]), fn ($part) => $part !== '');
 
@@ -302,7 +557,7 @@ class PageResolver
         $cards = [];
         foreach ($products as $product) {
             $cards[] = [
-                'name' => (string) $product->name_ka,
+                'name' => self::productName($product->name_ka),
                 'url' => CatalogPaths::product($product),
                 'price' => $this->priceText($product, BrandPromotions::pricing($product, $promotions)),
                 'image' => $product->imageList()[0] ?? null,

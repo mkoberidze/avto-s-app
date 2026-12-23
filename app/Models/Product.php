@@ -160,6 +160,8 @@ class Product extends Model
             return '';
         }
 
+        // Block-level tags end a word: "<p>კამერა</p><p>მაღალი" must not become "კამერამაღალი".
+        $html = preg_replace('#<br\s*/?>|</(p|div|li|h[1-6]|tr|td|th)>#i', ' ', $html) ?? $html;
         $text = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
         return trim(preg_replace('/\s+/u', ' ', $text) ?? $text);

@@ -22,3 +22,8 @@ export function seoDefaults() {
 export function categoryIntro(categoryId) {
     return data().category_intros?.[String(categoryId)] || '';
 }
+
+/** Feed brand values that are not a brand ("NO_Name"): no brand page (config/seo.php ignored_brands). */
+export function ignoredBrands() {
+    return (data().ignored_brands || []).map((name) => String(name).toLowerCase());
+}
