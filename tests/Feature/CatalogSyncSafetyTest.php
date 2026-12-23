@@ -9,11 +9,11 @@ use Tests\Fixtures\CatalogFeed;
 use Tests\TestCase;
 
 /**
- * Documents what catalog:sync does today with partial or malformed feeds (audit #8).
+ * catalog:sync with partial or malformed feeds (audit #8).
  *
- * Several tests here pin UNSAFE current behaviour on purpose. When the planned
- * "minimum count / ratio guard" lands, the tests marked GUARD-PENDING must be
- * flipped to expect a failed run that leaves the catalog untouched.
+ * The count guard (config catalog.min_feed_ratio, default 0.5) refuses a feed
+ * with no valid rows, or with fewer valid rows than ratio x products currently
+ * in the feed, and changes nothing.
  */
 class CatalogSyncSafetyTest extends TestCase
 {
@@ -51,14 +51,7 @@ class CatalogSyncSafetyTest extends TestCase
         $this->assertSame(12, Product::query()->where('in_feed', true)->count());
     }
 
-    /**
-     * GUARD-PENDING: today a feed whose rows are ALL malformed (no product_id)
-     * "succeeds" and marks every product in_feed=false, emptying the storefront.
-     * When the count guard lands this must become:
-     *   $this->artisan('catalog:sync')->assertFailed();
-     *   $this->assertSame(12, Product::query()->where('in_feed', true)->count());
-     */
-    public function test_all_malformed_rows_currently_hide_the_whole_catalog(): void
+    public function test_all_malformed_rows_are_refused_and_catalog_is_untouched(): void
     {
         $this->products = [
             ['id' => '101', 'product' => 'no product_id key'],
@@ -67,25 +60,73 @@ class CatalogSyncSafetyTest extends TestCase
             ['product_code' => 'X'],
         ];
 
-        $this->artisan('catalog:sync')->assertSuccessful();
+        $this->artisan('catalog:sync')->assertFailed();
 
         $this->assertSame(12, Product::query()->count(), 'Products are never deleted.');
-        $this->assertSame(0, Product::query()->where('in_feed', true)->count());
-        $this->getJson('/api/products')->assertOk()->assertJsonPath('total', 0);
+        $this->assertSame(12, Product::query()->where('in_feed', true)->count());
+        $this->getJson('/api/products')->assertOk()->assertJsonPath('total', 12);
     }
 
-    /**
-     * GUARD-PENDING: a feed that suddenly shrinks to a single product is accepted
-     * and hides the other 11. A ratio guard should reject this.
-     */
-    public function test_drastically_shrunken_feed_currently_hides_missing_products(): void
+    public function test_drastically_shrunken_feed_is_refused(): void
     {
+        $this->products = [CatalogFeed::products()[0]];
+
+        $this->artisan('catalog:sync')->assertFailed();
+
+        $this->assertSame(12, Product::query()->where('in_feed', true)->count());
+    }
+
+    public function test_guard_accepts_a_feed_at_exactly_the_ratio(): void
+    {
+        // 6 of 12 = 0.5 => allowed with the default ratio.
+        $this->products = array_slice(CatalogFeed::products(), 0, 6);
+
+        $this->artisan('catalog:sync')->assertSuccessful();
+
+        $this->assertSame(6, Product::query()->where('in_feed', true)->count());
+    }
+
+    public function test_guard_refuses_just_below_the_ratio(): void
+    {
+        // 5 of 12 < 0.5
+        $this->products = array_slice(CatalogFeed::products(), 0, 5);
+
+        $this->artisan('catalog:sync')->assertFailed();
+
+        $this->assertSame(12, Product::query()->where('in_feed', true)->count());
+    }
+
+    public function test_guard_ratio_is_configurable(): void
+    {
+        config(['catalog.min_feed_ratio' => 0.9]);
+        $this->products = array_slice(CatalogFeed::products(), 0, 10); // 10/12 = 0.83
+        $this->artisan('catalog:sync')->assertFailed();
+        $this->assertSame(12, Product::query()->where('in_feed', true)->count());
+
+        config(['catalog.min_feed_ratio' => 0]);
+        $this->products = [CatalogFeed::products()[0]];
+        $this->artisan('catalog:sync')->assertSuccessful();
+        $this->assertSame(1, Product::query()->where('in_feed', true)->count());
+    }
+
+    public function test_ratio_zero_still_refuses_a_feed_without_valid_rows(): void
+    {
+        config(['catalog.min_feed_ratio' => 0]);
+        $this->products = [['product' => 'missing id']];
+
+        $this->artisan('catalog:sync')->assertFailed();
+
+        $this->assertSame(12, Product::query()->where('in_feed', true)->count());
+    }
+
+    public function test_first_sync_into_an_empty_catalog_is_not_blocked(): void
+    {
+        Product::query()->delete();
         $this->products = [CatalogFeed::products()[0]];
 
         $this->artisan('catalog:sync')->assertSuccessful();
 
         $this->assertSame(1, Product::query()->where('in_feed', true)->count());
-        $this->assertTrue((bool) Product::query()->find(101)->in_feed);
     }
 
     public function test_some_malformed_rows_are_skipped_and_valid_rows_are_kept(): void
@@ -121,6 +162,7 @@ class CatalogSyncSafetyTest extends TestCase
 
     public function test_admin_flags_survive_products_returning_to_feed(): void
     {
+        config(['catalog.min_feed_ratio' => 0]);
         Product::query()->whereKey(101)->update(['is_hidden' => true, 'is_featured' => true]);
         $this->products = [CatalogFeed::products()[1]];
         $this->artisan('catalog:sync')->assertSuccessful();

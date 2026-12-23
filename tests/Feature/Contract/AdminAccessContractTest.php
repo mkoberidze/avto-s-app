@@ -103,7 +103,8 @@ class AdminAccessContractTest extends ContractTestCase
             ->filter(fn ($route) => str_starts_with($route->uri(), 'api/admin/'))
             ->flatMap(fn ($route) => collect($route->methods())
                 ->reject(fn ($m) => $m === 'HEAD')
-                ->map(fn ($m) => $m.' /'.$route->uri()))
+                // Placeholder names may change with route-model binding ({id} -> {order}).
+                ->map(fn ($m) => $m.' /'.preg_replace('/\{[^}]+\}/', '{id}', $route->uri())))
             ->sort()->values()->all();
 
         $this->assertSame($registered, $covered, 'A new admin route was added: add it to adminRoutes().');
@@ -111,7 +112,7 @@ class AdminAccessContractTest extends ContractTestCase
 
     private function assertNothingChanged(): void
     {
-        $this->assertSame('new', Order::query()->find(1)->status);
+        $this->assertSame('new', Order::query()->find(1)->getRawOriginal('status'));
         $this->assertFalse((bool) Product::query()->find(101)->is_hidden);
         $this->assertSame('SENTRA', Setting::get('store_name'));
         $this->assertNull(Setting::get('logo_url'));

@@ -4,13 +4,15 @@ Shared hosting: **cron only**, no queue worker. `QUEUE_CONNECTION=sync`. Documen
 
 ## What this repo already does
 
-`.github/workflows/deploy.yml` runs on push to `main`:
+`.github/workflows/deploy.yml` runs on push to `main` (or by hand via `workflow_dispatch`). The host has **no SSH**, so FTP is the only way files reach the server.
 
-1. PHP 8.3 + `composer install --no-dev --optimize-autoloader --no-interaction`
-2. Node 22 + `npm ci` + `npm run build`
-3. Splits the tree into two FTP uploads:
-   - `./laravel/` — application (vendor, `app/`, etc.). `public/build/` is **excluded** here.
-   - `./sentra.ge/public_html/` — contents of `public/` **including** the Vite `build/` assets.
+1. Node 22 + `npm ci` + `npm run build` (Vite assets into `public/build/`).
+2. Uploads the tree file by file over FTP, in two parts:
+   - `laravel/`: the application (`app/`, `config/`, `database/`, `routes/`, etc.). This upload excludes `public/`, `storage/`, `tests/`, `.env*`, `node_modules/` and `vendor/`.
+   - `sentra.ge/public_html/`: the contents of `public/`, **including** the Vite `build/` assets. It excludes the production `index.php`, which points Laravel at the separate `laravel/` directory and must stay as it is.
+3. Checks that `https://sentra.ge/` serves a page referencing a `build/assets/*.js` bundle.
+
+The workflow does **not** run `composer install`, and it does not upload `vendor/`: FTP uploads files one by one, which is too slow for `vendor/`. The `vendor/` folder on the server is not updated by deploys. So a change to `composer.json` or `composer.lock` does not reach production on its own.
 
 Secrets the workflow expects (never commit them): `FTP_HOST`, `FTP_USER`, `FTP_PASSWORD`.
 
@@ -18,13 +20,27 @@ If you deploy by hand instead of the workflow, still run `npm run build` locally
 
 ## Applying migrations after a release
 
-The FTP deployment workflow uploads migration files but does not execute them. After deploying a release that adds or changes database tables, run the migration command from the production Laravel root (the `laravel/` directory):
+The FTP workflow uploads migration files but never runs them. With no SSH, `php artisan migrate` cannot be run on the server. Schema changes are applied **by hand in phpMyAdmin** on the production MySQL database.
 
-```bash
-php artisan migrate --force
-```
+For each release that adds migrations:
 
-For the promo-code release, this creates `promo_codes` and `promo_code_visits`, adds promo attribution and totals to orders, and adds all-products/selected-brands scope to promo codes. Confirm the production `.env` has the intended `DB_CONNECTION` before migrating. The reported missing-table error identifies the active connection as SQLite; production is normally configured for MySQL in this project, so verify this is intentional and that the app and migration command use the same database.
+1. Generate the SQL locally against a MySQL connection (for example, under Sail):
+
+   ```bash
+   ./vendor/bin/sail artisan migrate --pretend
+   ```
+
+   This prints the SQL for every pending migration without running it. Also write SQL by hand for any data changes the release needs, such as backfills.
+2. Run that SQL in phpMyAdmin on the production database.
+3. Record each applied migration in the `migrations` table, so Laravel knows it has run:
+
+   ```sql
+   INSERT INTO migrations (migration, batch) VALUES ('2026_12_07_000001_expand_product_name_ka_column', 99);
+   ```
+
+   Use the migration file name without `.php`. Use a batch number higher than any existing one.
+
+Apply the SQL **before or together with** the code deploy. Code that uses a new table or column fails in production until the SQL has been applied.
 
 ## First-time host setup
 

@@ -226,7 +226,7 @@ class AdminOrderTest extends TestCase
         $fresh = $order->fresh();
         $this->assertSame('99.12', (string) $fresh->total);
         $this->assertSame('keep', $fresh->admin_note);
-        $this->assertSame('new', $fresh->status);
+        $this->assertSame('new', $fresh->getRawOriginal('status'));
     }
 
     public function test_detail_product_exists_and_line_total(): void
